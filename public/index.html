@@ -1,0 +1,35 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>エキステ風サッカー（試作）</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ctext y='8.5' font-size='9'%3E⚽%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#c9d3ea;--fg:#16203a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#070b16;--fg:#dbe3f7}}
+:root[data-theme=dark]{--bg:#070b16;--fg:#dbe3f7}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px 'DotGothic16',sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:block;touch-action:none}
+#ui{position:fixed;inset:0;pointer-events:none;touch-action:none}
+#jz{position:absolute;left:0;top:0;width:50%;height:100%;pointer-events:auto;touch-action:none}
+#jb{position:absolute;width:104px;height:104px;margin:-52px 0 0 -52px;border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.1);opacity:0;pointer-events:none}
+#jb.on{opacity:.3}
+#jb i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(255,255,255,.6)}
+#fb{position:absolute;right:max(16px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));width:172px;height:172px}
+#ui button{position:absolute;width:56px;height:56px;border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;font:bold 18px 'DotGothic16',sans-serif;text-shadow:0 0 3px #000;opacity:.3;pointer-events:auto;touch-action:none;padding:0}
+#ui button.on{opacity:.65}
+#ui button:focus-visible{outline:2px solid #ffb000}
+#fb [data-k=X]{left:58px;top:0}#fb [data-k=Y]{left:0;top:58px}#fb [data-k=A]{left:116px;top:58px}#fb [data-k=B]{left:58px;top:116px}
+#fb #bla{left:0;top:0}#fb #bra{left:116px;top:0}
+#st{right:96px;top:44px;width:60px!important;height:26px!important;border-radius:13px!important;font-size:11px!important}
+#rot{display:none;position:fixed;left:0;right:0;top:10px;text-align:center;pointer-events:none;color:#fff;text-shadow:0 0 4px #000;z-index:2}
+@media(orientation:portrait){#rot{display:block}}
+@media(pointer:fine){#ui{display:none}}
+#tm,#pm{position:fixed;left:50%;top:47%;transform:translate(-50%,-50%);display:none;gap:10px;z-index:5;flex-wrap:wrap;justify-content:center;width:90vw}#pm{top:58%}
+#sn{position:fixed;top:44px;right:218px;width:56px;height:26px;z-index:6;border-radius:13px;border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;opacity:.55;font-size:11px;padding:0;cursor:pointer}
+#fs{position:fixed;top:44px;right:170px;width:40px;height:26px;z-index:6;border-radius:13px;border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;opacity:.55;font-size:14px;padding:0;cursor:pointer}
+#ol{position:fixed;inset:0;display:none;background:rgba(5,10,30,.95);color:#fff;z-index:20;overflow:auto;padding:12px;box-sizing:border-box;font:14px/1.6 'DotGothic16',sans-serif}#ol h2{margin:0 0 8px;font-size:18px;color:#ffe14a}#ol div{margin:6px 0}#ol input{font:inherit;background:#fff;color:#111;border:2px solid #8d9bc0;border-radius:8px;padding:6px 8px}.ob{font:bold 14px 'DotGothic16',sans-serif;color:#fff;background:rgba(255,255,255,.12);border:2px solid #fff;border-radius:16px;padding:6px 14px;margin:2px;cursor:pointer}.ob:disabled{opacity:.4}#och{height:90px;overflow:auto;background:rgba(255,255,255,.08);border-radius:8px;padding:6px;font-size:13px}#oer{color:#ff8a8a;min-height:1.5em}
+#tm button,#pm button{font:bold 14px 'DotGothic16',sans-serif;color:#fff;background:rgba(0,0,0,.6);border:2px solid #fff;border-radius:18px;padding:8px 14px;touch-action:none;cursor:pointer}
+</style></head><body>
+<canvas id="c"></canvas><div id="rot">横向きにするとプレイしやすくなります</div><button id="fs" aria-label="全画面">⛶</button><button id="sn">音 ON</button><div id="tm"><button id="b2"></button><button id="bw"></button><button id="bl"></button><button id="bo">オンライン対戦</button></div><div id="pm"><button id="pr">再開</button><button id="pf0"></button><button id="pf1"></button><button id="pf2"></button><button id="pq">タイトルへ</button></div><div id="ol"><div id="o1"><h2>オンライン対戦</h2><div>名前 <input id="onm" maxlength="12" value="プレイヤー"></div><div>人数 <button class="ob" id="n2">2人</button><button class="ob" id="n4" disabled>4人（準備中）</button></div><div><button class="ob" id="ocr">部屋を作る</button></div><div>部屋番号 <input id="ocd" inputmode="numeric" maxlength="4" size="6"> <button class="ob" id="ojn">プレイヤーで入る</button> <button class="ob" id="ojs">観戦で入る</button></div><div id="oer"></div><div><button class="ob" id="obk">戻る</button></div></div><div id="o2"><h2>部屋 <span id="orc"></span></h2><div id="opl"></div><div>プレイ人数 <span id="onp"></span> <span id="onb"><button class="ob" id="np1">1</button><button class="ob" id="np2">2</button><button class="ob" id="np3" disabled>3</button><button class="ob" id="np4" disabled>4</button></span> <small>（3・4人は準備中。対応後は、キーパー担当も選べるようにします）</small></div><div><button class="ob" id="ord">準備OK</button><button class="ob" id="orl">観戦者になる</button><button class="ob" id="ost">試合開始</button><button class="ob" id="owl">壁あり</button><button class="ob" id="olc">COM：ふつう</button><button class="ob" id="olv">退室</button></div><div id="och"></div><div><input id="oci" maxlength="60" placeholder="チャット"> <button class="ob" id="osd">送信</button></div></div></div>
+<div id="ui"><div id="jz"></div><div id="jb"><i></i></div><button id="st" data-k="S">START</button>
+<div id="fb"><button id="bla" data-k="L+A">L</button><button id="bra" data-k="R+A">R</button><button data-k="X">X</button><button data-k="Y">Y</button><button data-k="A">A</button><button data-k="B">B</button></div></div>
+<script src="game.js"></script>
+<script>createGame({document,window,location,performance,WebSocket,requestAnimationFrame:f=>window.requestAnimationFrame(f),addEventListener:(...a)=>window.addEventListener(...a)})</script></body></html>
