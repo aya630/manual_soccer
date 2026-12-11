@@ -1,0 +1,56 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>エキステ風サッカー（試作）</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="エキステ風サッカー"><link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Ctext y='8.5' font-size='9'%3E⚽%3C/text%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{--u:1.8px;--bg:#c9d3ea;--fg:#16203a}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#070b16;--fg:#dbe3f7}}
+:root[data-theme=dark]{--bg:#070b16;--fg:#dbe3f7}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font:13px 'DotGothic16',sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:block;touch-action:none}
+#ui{position:fixed;inset:0;pointer-events:none;touch-action:none}
+#jz{position:absolute;left:0;top:0;width:50%;height:100%;pointer-events:auto;touch-action:none}
+#jb{position:absolute;width:calc(var(--u)*58);height:calc(var(--u)*58);margin:calc(var(--u)*-29) 0 0 calc(var(--u)*-29);border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.1);opacity:0;pointer-events:none}
+#jb.on{opacity:.3}
+#jb i{position:absolute;left:50%;top:50%;width:calc(var(--u)*26);height:calc(var(--u)*26);margin:calc(var(--u)*-13);border-radius:50%;background:rgba(255,255,255,.6)}
+#fb{position:absolute;right:max(calc(var(--u)*9),env(safe-area-inset-right));bottom:max(calc(var(--u)*8),env(safe-area-inset-bottom));width:calc(var(--u)*96);height:calc(var(--u)*96)}
+#ui button{position:absolute;width:calc(var(--u)*31);height:calc(var(--u)*31);border-radius:50%;border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;font:bold calc(var(--u)*10) 'DotGothic16',sans-serif;text-shadow:0 0 3px #000;opacity:.3;pointer-events:auto;touch-action:none;padding:0}
+#ui button.on{opacity:.65}
+#ui button:focus-visible{outline:2px solid #ffb000}
+#fb [data-k=X]{left:calc(var(--u)*32);top:0}#fb [data-k=Y]{left:0;top:calc(var(--u)*32)}#fb [data-k=A]{left:calc(var(--u)*64);top:calc(var(--u)*32)}#fb [data-k=B]{left:calc(var(--u)*32);top:calc(var(--u)*64)}
+#fb #bla{left:0;top:0}#fb #bra{left:calc(var(--u)*64);top:0}
+#st{right:calc(var(--u)*53);top:calc(var(--u)*24);width:calc(var(--u)*33)!important;height:calc(var(--u)*14.5)!important;border-radius:calc(var(--u)*7.5)!important;font-size:calc(var(--u)*6)!important}
+#rot{display:none;position:fixed;left:0;right:0;top:10px;text-align:center;pointer-events:none;color:#fff;text-shadow:0 0 4px #000;z-index:2}
+#rot{display:none!important}
+html.pt body{position:fixed;left:0;top:0;width:var(--H);height:var(--W);transform-origin:0 0;transform:translate(var(--W),0) rotate(90deg);overflow:hidden}
+html,body{touch-action:none}#ol{touch-action:pan-y}
+@media(pointer:fine){#ui{display:none}}
+#tm,#pm{position:fixed;left:50%;top:47%;transform:translate(-50%,-50%);display:none;gap:10px;z-index:5;flex-wrap:wrap;justify-content:center;width:90vw}#pm{top:58%}
+#sn{position:fixed;top:calc(var(--u)*24);right:calc(var(--u)*121);width:calc(var(--u)*31);height:calc(var(--u)*14.5);z-index:6;border-radius:calc(var(--u)*7.5);border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;opacity:.55;font-size:calc(var(--u)*6);padding:0;cursor:pointer}
+#fs{position:fixed;top:calc(var(--u)*24);right:calc(var(--u)*94);width:calc(var(--u)*22);height:calc(var(--u)*14.5);z-index:6;border-radius:calc(var(--u)*7.5);border:2px solid #fff;background:rgba(255,255,255,.14);color:#fff;opacity:.55;font-size:calc(var(--u)*8);padding:0;cursor:pointer}
+#fst{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:80%;max-width:360px;z-index:30;background:rgba(0,0,0,.85);color:#fff;border:2px solid #fff;border-radius:12px;padding:12px;text-align:center;font:14px/1.6 'DotGothic16',sans-serif;pointer-events:auto}
+#ol{position:fixed;inset:0;display:none;background:rgba(5,10,30,.95);color:#fff;z-index:20;overflow:auto;padding:12px;box-sizing:border-box;font:14px/1.6 'DotGothic16',sans-serif}#ol h2{margin:0 0 8px;font-size:18px;color:#ffe14a}#ol div{margin:6px 0}#ol input{font:inherit;background:#fff;color:#111;border:2px solid #8d9bc0;border-radius:8px;padding:6px 8px}.ob{font:bold 14px 'DotGothic16',sans-serif;color:#fff;background:rgba(255,255,255,.12);border:2px solid #fff;border-radius:16px;padding:6px 14px;margin:2px;cursor:pointer}.ob:disabled{opacity:.4}#och{height:90px;overflow:auto;background:rgba(255,255,255,.08);border-radius:8px;padding:6px;font-size:13px}#oer{color:#ff8a8a;min-height:1.5em}
+#tbtn,#tpb{position:fixed;top:6px;z-index:26;border-radius:10px;border:2px solid #ffb000;background:rgba(0,0,0,.55);color:#ffb000;font:bold 11px 'DotGothic16',sans-serif;padding:3px 8px;cursor:pointer}#tbtn{left:6px}#tpb{left:58px}
+#tpn{display:none;position:fixed;right:0;top:0;bottom:0;width:min(340px,74vw);z-index:25;background:rgba(5,10,30,.94);color:#fff;overflow:auto;padding:36px 8px 12px;box-sizing:border-box;font:11px/1.4 'DotGothic16',sans-serif;touch-action:pan-y}
+#tpn .tbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}#tpn .tb2{font:bold 11px 'DotGothic16',sans-serif;color:#fff;background:rgba(255,255,255,.12);border:1px solid #fff;border-radius:8px;padding:3px 8px}#tpn .tta{width:100%;font-size:10px}
+#tpn summary{cursor:pointer;color:#ffe14a;padding:4px 0}#tpn .tr{display:grid;grid-template-columns:1fr 1fr 64px;gap:4px;align-items:center;margin:2px 0}#tpn .tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tpn input[type=number]{width:64px;font:inherit;background:#fff;color:#111;border:1px solid #8d9bc0;border-radius:4px;padding:1px 3px}#tpn input[type=range]{width:100%}
+#oqr{width:140px;height:140px;image-rendering:pixelated;background:#fff;border-radius:6px;display:block}
+#cam{display:none;position:fixed;inset:0;z-index:40;background:#000}#cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#camt{position:absolute;left:0;right:0;bottom:14px;text-align:center;color:#fff;text-shadow:0 0 4px #000;font:14px 'DotGothic16',sans-serif}#camx{position:absolute;right:12px;top:12px;background:rgba(0,0,0,.6)}
+#tm button,#pm button{font:bold 14px 'DotGothic16',sans-serif;color:#fff;background:rgba(0,0,0,.6);border:2px solid #fff;border-radius:18px;padding:8px 14px;touch-action:none;cursor:pointer}
+/* 使用色まとめ
+   背景: #c9d3ea（通常） / #070b16（ダーク）
+   文字: #16203a（通常） / #dbe3f7（ダーク）
+   操作UI: #fff、rgba(255,255,255,.1〜.6)、rgba(255,255,255,.14)、rgba(255,255,255,.12)
+   モーダル: rgba(5,10,30,.95)（背景）、rgba(255,255,255,.08)（パネル）
+   入力欄: #fff（背景）、#111（文字）、#8d9bc0（枠）
+   アクセント: #ffe14a（見出し）、#ffb000（フォーカス）、#ff8a8a（エラー）
+   その他: rgba(0,0,0,.6)（メニューボタン）、#000（文字影）
+   ※透明度を含む色は rgba(...) で指定。
+*/</style></head><body>
+<canvas id="c"></canvas><div id="rot">横向きにするとプレイしやすくなります</div><button id="fs" aria-label="全画面">⛶</button><div id="fst"></div><button id="sn">音 ON</button><div id="tm"><button id="b2"></button><button id="bw"></button><button id="bl"></button><button id="bt"></button><button id="bx"></button><button id="bf"></button><button id="bo">オンライン対戦</button></div><div id="pm"><button id="pr">再開</button><button id="pf0"></button><button id="pf1"></button><button id="pf2"></button><button id="pq">タイトルへ</button></div><div id="ol"><div id="o1"><h2>オンライン対戦</h2><div>名前 <input id="onm" maxlength="12" value="プレイヤー"></div><div>人数 <button class="ob" id="n2">2人</button><button class="ob" id="n4" disabled>4人（準備中）</button></div><div><button class="ob" id="ocr">部屋を作る</button></div><div>部屋番号 <input id="ocd" inputmode="numeric" maxlength="4" size="6"> <button class="ob" id="ocm">📷 QR</button> <button class="ob" id="ojn">プレイヤーで入る</button> <button class="ob" id="ojs">観戦で入る</button></div><div id="oer"></div><div><button class="ob" id="obk">戻る</button></div></div><div id="o2"><h2>部屋 <span id="orc"></span></h2><div id="opl"></div><div>プレイ人数 <span id="onp"></span> <span id="onb"><button class="ob" id="np1">1</button><button class="ob" id="np2">2</button><button class="ob" id="np3" disabled>3</button><button class="ob" id="np4" disabled>4</button></span> <small>（3・4人は準備中。対応後は、キーパー担当も選べるようにします）</small></div><div><button class="ob" id="ord">準備OK</button><button class="ob" id="orl">観戦者になる</button><button class="ob" id="ost">試合開始</button><button class="ob" id="owl">壁あり</button><button class="ob" id="otm"></button><button class="ob" id="oxt"></button><button class="ob" id="oof"></button><button class="ob" id="olc">COM：ふつう</button><button class="ob" id="olv">退室</button></div><div id="oif" style="font-size:12px"></div><div><canvas id="oqr"></canvas><div id="oqt" style="font-size:11px;word-break:break-all"></div><small>QRコードを読み取ると、この部屋に入れます</small></div><div id="och"></div><div><input id="oci" maxlength="60" placeholder="チャット"> <button class="ob" id="osd">送信</button></div></div></div>
+<button id="tbtn">調整</button><button id="tpb">1P</button><div id="tpn"></div>
+<div id="cam"><video id="camv" playsinline muted></video><div id="camt"></div><button class="ob" id="camx">閉じる</button></div>
+<div id="ui"><div id="jz"></div><div id="jb"><i></i></div><button id="st" data-k="S">START</button>
+<div id="fb"><button id="bla" data-k="L+A">L</button><button id="bra" data-k="R+A">R</button><button data-k="X">X</button><button data-k="Y">Y</button><button data-k="A">A</button><button data-k="B">B</button></div></div>
+<script src="qrcode.js"></script><script src="jsQR.js"></script><script src="game.js"></script>
+<script>createGame({document,window,location,performance,WebSocket,requestAnimationFrame:f=>window.requestAnimationFrame(f),addEventListener:(...a)=>window.addEventListener(...a)})</script></body></html>
