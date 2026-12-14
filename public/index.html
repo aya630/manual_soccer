@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>エキステ風サッカー</title><link rel="manifest" href="manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#070b16;color:#fff;font:14px 'DotGothic16',monospace;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#app{position:fixed;left:0;top:0;width:var(--w);height:var(--h)}.pt #app{transform-origin:0 0;transform:translate(var(--h),0) rotate(90deg)}
+canvas{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);image-rendering:pixelated}
+#j{position:absolute;left:0;top:20%;width:45%;height:80%}
+button{font:inherit;color:#fff;background:#fff3;border:2px solid #fff;border-radius:24px;padding:8px 14px;touch-action:none}
+[data-k]{position:absolute;width:48px;height:48px;padding:0;opacity:.45;bottom:var(--b);right:var(--r)}
+#lob{position:absolute;inset:0;overflow:auto;text-align:center;background:#050a1ef2;white-space:pre-line}#lob[hidden],[hidden]{display:none!important}#lob button{margin:2px;padding:4px 10px}input{font:inherit;width:8em;user-select:text;-webkit-user-select:text}
+#menu{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;overflow:auto;background:#050a1ef2}#menu[hidden]{display:none}
+@media(pointer:fine){#j,[data-k]{display:none}}
+</style></head><body><div id="app"><canvas id="c"></canvas><div id="j"></div>
+<button data-k="A" style="--r:16px;--b:68px">A</button><button data-k="B" style="--r:68px;--b:16px">B</button><button data-k="Y" style="--r:120px;--b:68px">Y</button><button data-k="X" style="--r:68px;--b:120px">X</button><button data-k="L+A" style="--r:126px;--b:150px">L</button><button data-k="R+A" style="--r:10px;--b:150px">R</button>
+<button data-k="S" id="start" style="position:absolute;right:8px;top:8px;width:auto;height:auto;padding:3px 8px">START</button><button id="sn" style="position:absolute;right:80px;top:8px;padding:3px 8px">音</button><button id="fs" style="position:absolute;right:160px;top:8px;padding:3px 8px">⛶</button>
+<div id="menu"><h2>エキステ風サッカー</h2><button data-o="min">3分</button><button data-o="lvl">COM：ふつう</button><button data-o="two">1P vs COM</button><button data-o="wall">壁あり</button><button data-o="extra">延長あり</button><button data-o="off">オフサイドなし</button><button id="go">キックオフ</button><button id="on">オンライン対戦</button><small>PC: 矢印 / Z=A X=B S=X A=Y Q=L W=R</small></div>
+<div id="lob" hidden><div id="entry"><p>名前 <input id="nm" maxlength="12" value="プレイヤー"></p><button id="mk">部屋を作る</button><p>部屋番号 <input id="cd" inputmode="numeric" maxlength="4"> <button id="scan">📷 QR</button></p><video id="cam" playsinline muted hidden style="width:60%;max-height:40%"></video><button id="jp">プレイヤーで入る</button><button id="js">観戦で入る</button></div>
+<div id="room" hidden><h3 id="code"></h3><img id="qr" alt="この部屋に入るQRコード" style="width:120px;image-rendering:pixelated"><div id="list"></div><div id="cfg"></div><div id="host"><button id="np">人数</button><button id="tm">時間</button><button id="wl">壁</button><button id="ex">延長</button><button id="lv">COM</button><button id="of">オフサイド</button><button id="st">試合開始</button></div><button id="rd">準備OK</button><button id="rl">プレイヤー／観戦</button><div id="log"></div><input id="say" maxlength="80" placeholder="チャット"></div>
+<div id="err"></div><button id="back">戻る</button></div></div>
+<script src="qrcode.js"></script><script src="jsQR.js"></script><script src="game.js"></script></body></html>
