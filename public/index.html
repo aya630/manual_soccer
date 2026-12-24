@@ -53,9 +53,9 @@
 <div id="title">
   <h1>マニュアルサッカー</h1>
   <dl>
-    <dt>左側</dt><dd>移動（8方向）</dd><dt>Y</dt><dd>パス</dd>
+    <dt>左側</dt><dd>移動（8方向）</dd><dt>Y</dt><dd>パス／守備時ショルダータックル</dd>
     <dt>X</dt><dd>シュート（自陣はクリア）</dd><dt>B</dt><dd>グラウンダー／守備時スライディング</dd>
-    <dt>A</dt><dd>ロングキック</dd><dt>L・R</dt><dd>左・右に曲がるロングキック</dd>
+    <dt>A</dt><dd>ロングキック／守備時 奪取</dd><dt>L・R</dt><dd>左・右に曲がるロングキック</dd>
     <dt>A</dt><dd>キーパー時：キャッチ</dd><dt>B</dt><dd>キーパー時：パンチング</dd>
   </dl>
   <div>長く押すほど強く蹴る（シュートは溜めすぎると枠を越える）</div>
@@ -350,7 +350,10 @@ const CONFIG = {
     CONTACT_R: 9,        // 体を寄せてボールを奪える距離
     SLIDE_REACH: 9,      // スライディングの足先までの距離
     SLIDE_R: 11,         // スライディングの判定半径
+    STEAL_REACH: 10, STEAL_R: 9,  // 奪取：足先までの距離と判定半径
+    SHOULDER_R: 18,      // ショルダータックル：相手との中心間の距離
     SLIDE_AIM: 62,       // この距離までは、スライディングの向きをボールへ補正する
+    STEAL_AIM: 34,       // 同、奪取とショルダータックル
     BODY_R: 7,           // 選手同士が重ならない半径
     KEEP_AWAY: 70,       // 再開時に相手が離れる距離
     SWITCH: 14,          // 操作選手の切り替えに必要な距離差
@@ -370,6 +373,9 @@ const CONFIG = {
     DRIBBLE: 3.9 * STRIPE_W,  // 実測：ドリブル 3.9本／秒 = 約94
     KEEPER: 83,
     SLIDE: 215,          // スライディングの初速
+    STEAL: 175,          // 奪取の踏み込みの初速
+    SHOULDER: 190,       // ショルダータックルの踏み込みの初速
+    BUMP: 70,            // ショルダータックルでこぼれるボール
     PASS_ARRIVE: [120, 230], // パスが味方に届くときの速さ [短押し, 長押し]
     PASS_MAX: 430,
     GROUND: [270, 440],  // グラウンダー [短押し, 長押し]
@@ -385,6 +391,7 @@ const CONFIG = {
     PLAYER: 1500,        // 走り出し・切り返しの鋭さ
     STOP: 2600,          // 止まる鋭さ
     KICK_STOP: 700,      // キック動作中の減速
+    STEAL: 900, SHOULDER: 800, // 奪取・ショルダータックルの減速
     SLIDE: 380,          // スライディングの減速
     FRICTION: 135,       // 地面でのボールの減速（飛距離を合わせるため S/UNIT で割って使う）
     GRAVITY: 270,        // 浮き球の重力（同上）
@@ -487,9 +494,9 @@ function createSim(C, motion) {
   const S = C.S, U = C.UNIT ?? S, T = C.TPS, TAU = Math.PI * 2, R2 = Math.SQRT1_2;
   const scale = (o, m) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.map(x => x * m) : v * m]));
   const N = { ...scale(C.LEN, U), ...scale(C.LEN_S, S) }, V = scale(C.SPD, U / T), A = scale(C.ACC, U / T / T), K = C.TICK, AI = C.AI, GK = C.KEEPER;
-  const SPB = C.SPEED.BALL, SPP = C.SPEED.PLAYER, HUMAN = ['PLAYER', 'DRIBBLE', 'KEEPER', 'SLIDE'];
+  const SPB = C.SPEED.BALL, SPP = C.SPEED.PLAYER, HUMAN = ['PLAYER', 'DRIBBLE', 'KEEPER', 'SLIDE', 'STEAL', 'SHOULDER'];
   for (const k in V) { const m = HUMAN.includes(k) ? SPP : SPB; V[k] = Array.isArray(V[k]) ? V[k].map(v => v * m) : V[k] * m; }
-  A.FRICTION *= SPB * SPB; A.GRAVITY *= SPB * SPB; A.SLIDE *= SPP;
+  A.FRICTION *= SPB * SPB; A.GRAVITY *= SPB * SPB; A.SLIDE *= SPP; A.STEAL *= SPP; A.SHOULDER *= SPP;
   A.FRICTION *= U / S; A.GRAVITY *= U / S;            // ボールの速さは変えず、飛距離と滞空時間をフィールドに合わせる（仕様書5章）
   const SP = motion.SPRITE;
   SP.DIVE_DIST = N.DIVE_DIST; SP.PUNCH_DIST = N.PUNCH_DIST; // 飛び込み距離をワールド座標に合わせる
@@ -514,12 +521,16 @@ function createSim(C, motion) {
   const role = i => i === 0 ? -1 : i < 5 ? 0 : i < 9 ? 1 : 2;
   const inPA = (team, x, y) => Math.abs(x - ownX(team)) < dim.PAD && Math.abs(y - CY) < dim.PAH;
 
-  function animOf(name) { return SP.anim[name] || SP.extraAnim[name] || SP.gkActionAnim[name] || SP.gkExtraAnim[name]; }
+  function animOf(name) { return SP.anim[name] || SP.actionAnim[name] || SP.extraAnim[name] || SP.gkActionAnim[name] || SP.gkExtraAnim[name]; }
   const LENGTH = {}; // 動作ごとの長さ
-  for (const n of ['kick', 'slide', 'throwIn', 'goalKick', 'fall', 'trap', 'standCatch', 'crouchCatch', 'jumpCatch']) LENGTH[n] = motion.animLength(animOf(n));
+  for (const n of ['kick', 'slide', 'steal', 'shoulder', 'throwIn', 'goalKick', 'fall', 'trap', 'standCatch', 'crouchCatch', 'jumpCatch']) LENGTH[n] = motion.animLength(animOf(n));
   const DIVE_LEN = motion.animLength(SP.diveAnim);
   const CATCH = { // その場のキャッチ：判定区間と高さ
     standCatch: [SP.gkExtraAnim.standCatch.hit, N.STAND_Z], crouchCatch: [SP.CROUCH_CATCH_HIT, N.CROUCH_Z], jumpCatch: [SP.JUMP_CATCH_HIT, N.JUMP_Z],
+  };
+  const TACKLE = { // 守備の動作：初速、減速、判定区間、向きを補正する距離
+    slide: { v: V.SLIDE, a: A.SLIDE, hit: [4, 41], aim: N.SLIDE_AIM }, steal: { v: V.STEAL, a: A.STEAL, hit: SP.extraAnim.steal.hit, aim: N.STEAL_AIM },
+    shoulder: { v: V.SHOULDER, a: A.SHOULDER, hit: SP.SHOULDER_HIT, aim: N.STEAL_AIM },
   };
   const RELEASE = { kick: K.KICK, throwIn: SP.extraAnim.throwIn.hit[0], goalKick: SP.gkExtraAnim.goalKick.hit[0] };
 
@@ -687,7 +698,7 @@ function createSim(C, motion) {
     if (g.phase === 'play' && inPA(team, b.x, b.y) && !(b.owner < 0 && g.pass?.team === team)) return team * 11;
     if (b.owner >= 0 && g.players[b.owner].team === team) return b.owner;
     if (g.pass && g.pass.team === team) return g.pass.to;
-    if (cur && !cur.gk && cur.act?.name === 'slide') return cur.id;
+    if (cur && !cur.gk && TACKLE[cur.act?.name] && !cur.act.soft) return cur.id;
     let best = -1, bd = Infinity;
     for (const p of g.players) {
       if (p.team !== team || p.gk || p.act?.name === 'fall') continue;
@@ -721,7 +732,12 @@ function createSim(C, motion) {
       for (const k of ['Y', 'B', 'A', 'X', 'L', 'R']) if (pressed & BTN[k]) g.charge[team] = { btn: k, t: 0 };
     } else {
       g.charge[team] = null;
-      if (pressed & BTN.B && !p.act && !p.stun && g.phase === 'play') slide(g, p, stick ? [p.mx, p.my] : null);
+      const o = g.players[b.owner], v = stick ? [p.mx, p.my] : null;
+      if (!p.act && !p.stun && g.phase === 'play') {
+        if (pressed & BTN.B) slide(g, p, v);
+        else if (pressed & BTN.A) slide(g, p, v, 'steal');
+        else if (pressed & BTN.Y && o && o.team !== team) slide(g, p, v, 'shoulder');
+      }
     }
     const c = g.charge[team];
     if (c) {
@@ -754,16 +770,19 @@ function createSim(C, motion) {
   }
   function aimBall(g, p, speed) { // ボールの移動先への向きと距離
     const b = g.ball, o = g.players[b.owner], t = dist(p, b) / speed;
-    const x = b.x + (o ? o.vx : b.vx) * t - p.x, y = b.y + (o ? o.vy : b.vy) * t - p.y, d = Math.hypot(x, y) || 1;
+    let x = b.x + (o ? o.vx : b.vx) * t - p.x, y = b.y + (o ? o.vy : b.vy) * t - p.y;
+    if (!o) for (const q of predict(g)) if (q.z < N.TRAP_Z && Math.hypot(q.x - p.x, q.y - p.y) <= speed * q.t + N.STEAL_REACH) { x = q.x - p.x; y = q.y - p.y; break; } // こぼれ球とパスは、追いつける地点を狙う
+    const d = Math.hypot(x, y) || 1;
     return { x: x / d, y: y / d, d };
   }
-  function slide(g, p, v) {
-    const q = aimBall(g, p, V.SLIDE);                          // 近いボールへは、移動先を狙って少し補正する
-    const near = q.d < N.SLIDE_AIM, home = near && (!v || v[0] * q.x + v[1] * q.y > 0.7);
+  function slide(g, p, v, name = 'slide') { // スライディング・奪取・ショルダータックルの開始
+    const T0 = TACKLE[name];
+    const q = aimBall(g, p, T0.v);                             // 近いボールへは、移動先を狙って少し補正する
+    const near = q.d < T0.aim, home = near && (!v || v[0] * q.x + v[1] * q.y > 0.7);
     v = home ? [q.x, q.y] : v || DV[p.dir];
     p.dir = motion.dir8(v[0], v[1]);
-    p.act = { name: 'slide', t: 0, vx: v[0], vy: v[1], hit: false, home };
-    p.vx = v[0] * V.SLIDE; p.vy = v[1] * V.SLIDE;
+    p.act = { name, t: 0, vx: v[0], vy: v[1], hit: false, home };
+    p.vx = v[0] * T0.v; p.vy = v[1] * T0.v;
   }
 
   // --- AI ---
@@ -989,14 +1008,15 @@ function createSim(C, motion) {
         const o = motion.diveOffset(a.dive, p.team === 1, a.t, a.punch);
         p.x = a.x + o.x; p.y = a.y + o.y;
         if (a.t >= DIVE_LEN) { p.act = null; if (b.owner === p.id) p.act = { name: 'standCatch', t: LENGTH.standCatch, done: true }; }
-      } else if (a.name === 'slide') {
+      } else if (TACKLE[a.name]) {
+        const T0 = TACKLE[a.name];
         if (a.home && !a.hit && a.t <= K.SLIDE_HOME) {         // 滑り始めだけ向きを補正
-          const q = aimBall(g, p, V.SLIDE), v = Math.hypot(p.vx, p.vy);
+          const q = aimBall(g, p, T0.v), v = Math.hypot(p.vx, p.vy);
           if (q.x * a.vx + q.y * a.vy > 0.5) { a.vx = q.x; a.vy = q.y; p.vx = q.x * v; p.vy = q.y * v; p.dir = motion.dir8(q.x, q.y); }
         }
-        approach(p, 0, 0, A.SLIDE); p.x += p.vx; p.y += p.vy;
-        if (!a.hit && a.t > 3 && a.t < 42) slideHit(g, p, a);
-        if (a.t >= LENGTH.slide) p.act = null;
+        approach(p, 0, 0, T0.a); p.x += p.vx; p.y += p.vy;
+        if (!a.hit && a.t >= T0.hit[0] && a.t <= T0.hit[1]) (a.name === 'slide' ? slideHit : a.name === 'steal' ? stealHit : shoulderHit)(g, p, a);
+        if (a.t >= LENGTH[a.name]) p.act = null;
       } else {
         approach(p, 0, 0, a.kick ? A.KICK_STOP : A.STOP); p.x += p.vx; p.y += p.vy;
         if (a.kick && a.t === RELEASE[a.name] && b.owner === p.id) launch(g, p, a.kick);
@@ -1031,6 +1051,23 @@ function createSim(C, motion) {
     a.hit = true;
     if (o) { o.act = { name: 'fall', t: 0 }; o.vx *= 0.4; o.vy *= 0.4; }
     loose(g, a.vx * V.TACKLE, a.vy * V.TACKLE, 0, p.team, -1);
+    g.events.push({ type: 'tackle', id: p.id });
+  }
+  function stealHit(g, p, a) { // 奪取：足が届けばそのまま自分のボールにする。相手のパスやこぼれ球にも使える
+    const b = g.ball, o = g.players[b.owner], k = clamp((b.x - p.x) * a.vx + (b.y - p.y) * a.vy, 0, N.STEAL_REACH), fx = p.x + a.vx * k, fy = p.y + a.vy * k; // 体から足先まで
+    if (g.phase !== 'play' || b.held || b.z > N.TRAP_Z || o?.team === p.team || Math.hypot(b.x - fx, b.y - fy) > N.STEAL_R) return;
+    a.hit = a.soft = true;
+    if (o) { o.stun = K.STUN; o.act = null; }
+    own(g, p); g.events.push({ type: 'steal', id: p.id });
+  }
+  function shoulderHit(g, p, a) { // ショルダータックル：保持者に体を当てて倒し、ボールを前にこぼす
+    const b = g.ball, o = g.players[b.owner];
+    if (g.phase !== 'play' || b.held || !o || o.team === p.team) return;
+    const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1;
+    if (d > N.SHOULDER_R || (dx * a.vx + dy * a.vy) / d < 0.3) return;
+    a.hit = a.soft = true;
+    o.act = { name: 'fall', t: 0 }; o.vx = a.vx * V.BUMP; o.vy = a.vy * V.BUMP;
+    loose(g, a.vx * V.BUMP, a.vy * V.BUMP, 0, p.team, -1);
     g.events.push({ type: 'tackle', id: p.id });
   }
   function separate(g) {
