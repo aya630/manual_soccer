@@ -345,6 +345,7 @@ const CONFIG = {
     DRIBBLE: 8,          // ドリブル中の足元からボールまで
     DRIBBLE_BOB: 3,      // ドリブルでボールが前後する幅
     TRAP_R: 10,          // ボールを拾える距離
+    REACH_R: 12,         // プレイヤーのキーパーが立ったまま手の届く距離。高さは STAND_Z まで。ここに来たボールは速さに関係なく自動で捕る
     TRAP_Z: 20,          // ボールを拾える高さ
     CONTACT_R: 9,        // 体を寄せてボールを奪える距離
     SLIDE_REACH: 9,      // スライディングの足先までの距離
@@ -529,7 +530,7 @@ function createSim(C, motion) {
   };
   function create(seed = 1) {
     const g = { tick: 0, seed: seed | 0, score: [0, 0], phase: 'restart', pt: 0, restart: null, ctrl: [-1, -1], human: [false, false],
-      charge: [null, null], buffer: [null, null], prev: [0, 0], stick: [null, null], pass: null, lastGoal: null, events: [],
+      charge: [null, null], buffer: [null, null], prev: [0, 0], pass: null, lastGoal: null, events: [],
       ball: { x: CX, y: CY, z: 0, vx: 0, vy: 0, vz: 0, curve: 0, owner: -1, held: false, got: 0, lastTeam: 0, kicker: -1, shooter: -1, kickTick: -999, missed: [], spin: 0 },
       players: [] };
     for (let team = 0; team < 2; team++) for (let i = 0; i < 11; i++) g.players.push({ id: team * 11 + i, team, i, gk: i === 0,
@@ -700,14 +701,9 @@ function createSim(C, motion) {
     const p = g.players[g.ctrl[team]], pressed = inp.b & ~g.prev[team], released = g.prev[team] & ~inp.b, b = g.ball;
     g.prev[team] = inp.b;
     if (!p) return;
-    // キーパーへ切り替わった瞬間のスティックは無視する（倒し直すか離すまで自動で動く）
-    if (p.gk && g.last !== undefined && g.last[team] !== p.id) g.stick[team] = { x: inp.x, y: inp.y };
-    const k0 = g.stick[team];
-    if (k0 && (!p.gk || k0.x !== inp.x || k0.y !== inp.y || !inp.x && !inp.y)) g.stick[team] = null;
-    if (g.stick[team]) inp = { x: 0, y: 0, b: inp.b };
     const n = inp.x && inp.y ? R2 : 1, stick = !!(inp.x || inp.y);
     const mine = b.owner === p.id, coming = b.owner < 0 && g.pass?.team === team;
-    if (p.gk && !mine && g.phase === 'play') {              // キーパー：動かさなければ自動、A キャッチ、B パンチング
+    if (p.gk && !mine && g.phase === 'play') {              // キーパー：移動、A キャッチ、B パンチング
       if (stick) { p.mx = inp.x * n; p.my = inp.y * n; p.ms = 1; }
       g.charge[team] = null;
       if (pressed & (BTN.A | BTN.B)) keeperAct(g, p, inp, !!(pressed & BTN.B));
@@ -915,6 +911,8 @@ function createSim(C, motion) {
       return;
     }
     if (p.act) return;
+    const human = g.human[p.team];                          // プレイヤーのキーパーは自動で飛びつかない
+    if (human && g.phase === 'play' && g.ctrl[p.team] === p.id) { p.mx = p.my = 0; return; } // 操作中は自動で動かない
     const live = g.phase === 'play';
     if (live && b.owner < 0 && b.vx * s < 0) {                 // シュートへの反応
       const pa = predict(g); let at = null, line = null;
@@ -924,6 +922,7 @@ function createSim(C, motion) {
         if (!line && (q0.x - gx) * s > 0 && (q1.x - gx) * s <= 0) { line = hit(gx); break; }
       }
       if (at && line && Math.abs(line.y - CY) < GW / 2 + 10 * U && line.z < dim.GZ + 8 * U) {
+        if (human) { p.mx = 0; p.my = Math.abs(at.y - p.y) > N.STAND_R ? Math.sign(at.y - p.y) : 0; p.ms = 0.6; return; } // エリアの外にある間は位置だけ合わせる
         if (g.tick - b.kickTick < lv(g, p.team).REACT) { p.mx = p.my = 0; return; }
         const a = at.y - p.y, abs = Math.abs(a);
         if (abs < N.STAND_R) {
@@ -937,12 +936,12 @@ function createSim(C, motion) {
       }
     }
     const db = dist(p, b) / U, carrier = g.players[b.owner];
-    if (live && carrier && carrier.team !== p.team && db < GK.RUSH_R && inPA(p.team, b.x, b.y)) // 足元へ飛び込む
+    if (live && !human && carrier && carrier.team !== p.team && db < GK.RUSH_R && inPA(p.team, b.x, b.y)) // 足元へ飛び込む
       return dive(g, p, b.y - p.y || 1, false, (b.x - p.x) * s > 8 * U);
     if (live && b.owner < 0 && inPA(p.team, b.x, b.y) && !(g.pass?.team === p.team)) {          // こぼれ球を拾う
       const q = intercept(g, p); let first = inPA(p.team, q.x, q.y);
       if (first) for (const o of g.players) if (o !== p && !o.stun && intercept(g, o).t < q.t - 6) { first = false; break; }
-      if (first) { runTo(p, q, 1, 1); if (db < 16) still(p, 'crouchCatch'); return; }
+      if (first) { runTo(p, q, 1, 1); if (db < 16 && !human) still(p, 'crouchCatch'); return; }
     }
     const dx = b.x - gx, dy = b.y - CY, d = Math.hypot(dx, dy) || 1, near = 1 - clamp(d / S / GK.OUT_NEAR, 0, 1);
     const out = mix(GK.OUT, near) * S;
@@ -1070,6 +1069,13 @@ function createSim(C, motion) {
     frame(g, b, ox);
     if (g.phase !== 'play') return;
     for (const p of g.players) if (p.gk && keeperTouch(g, p)) return;
+    for (const p of g.players) if (p.gk && g.human[p.team] && (!p.act || p.act.soft) && !p.stun && inPA(p.team, b.x, b.y) && ownBall(g, p) && dist(p, b) <= N.REACH_R && b.z <= N.STAND_Z) {
+      const low = b.z < 7 * U;
+      own(g, p, true); b.z = N.HAND_Z; p.vx = p.vy = 0; p.dir = p.team ? 4 : 0;
+      p.act = { name: low ? 'crouchCatch' : 'standCatch', t: CATCH[low ? 'crouchCatch' : 'standCatch'][0][0], done: true };
+      g.events.push({ type: 'save', id: p.id });
+      return;
+    }
     if (b.z > N.TRAP_Z) return;
     const speed = Math.hypot(b.vx, b.vy); let best = null, bd = N.TRAP_R;
     for (const p of g.players) {
@@ -1078,11 +1084,13 @@ function createSim(C, motion) {
     }
     if (!best) return;
     if (speed > V.HARD && g.pass?.to !== best.id && rnd(g) > C.RATE.HARD_TRAP) { b.missed.push(best.id); return; } // 止め損ね
-    const hand = best.gk && inPA(best.team, b.x, b.y) && !(b.kicker !== best.id && g.players[b.kicker]?.team === best.team); // 味方のパスは手で取らない
+    const hand = best.gk && inPA(best.team, b.x, b.y) && ownBall(g, best);
     own(g, best, hand);
     if (hand) best.act = { name: 'standCatch', t: 0, done: true };
     else if (!best.mx && !best.my && !best.gk) best.act = { name: 'trap', t: 0, soft: true };
   }
+  // キーパーが手で扱えるボールか（味方のパスと、自分が蹴った直後のボールは除く）
+  function ownBall(g, p) { const b = g.ball; return b.kicker === p.id ? g.tick - b.kickTick >= K.NO_RETAKE : g.players[b.kicker]?.team !== p.team; }
   function frame(g, b, ox) { // ポスト・バー・ネット
     const r = N.POST_R + N.BALL_R;
     for (const gx of [dim.L, dim.R]) {
@@ -1143,7 +1151,6 @@ function createSim(C, motion) {
   // --- 1 tick 進める ---
   function step(g, inputs) {
     g.tick++; g.pt++; g.events = []; path = null;
-    g.last = [...g.ctrl];
     for (let t = 0; t < 2; t++) { g.human[t] = !!inputs[t]; g.ctrl[t] = inputs[t] ? chooseCtrl(g, t) : -1; }
     for (let t = 0; t < 2; t++) teamAI(g, t);
     for (let t = 0; t < 2; t++) if (inputs[t]) userControl(g, t, inputs[t]);
