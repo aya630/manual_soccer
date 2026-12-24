@@ -313,13 +313,14 @@ return { SPRITE, init, makeTeam, draw, gkHands, ballPoint, punchPoint, diveOffse
 <script>
 // ============================================================
 // 1. CONFIG — 調整する数値はすべてここ
-//    長さは「S=1 換算」（スプライトの1px = 1）。ワールド座標には UNIT 倍して使う
+//    倍率は2つ：S = フィールド、UNIT = 選手（スプライトの1px がワールドの何px か）
+//    FIELD, LEN_S, AI の位置は S 倍、LEN, SPD, ACC, CAMERA, SCENE は UNIT 倍して使う
 //    時間は tick（1/120秒）
 // ============================================================
 const CONFIG = {
   TPS: 120,              // 固定タイムステップ（1秒あたりの更新回数）
   S: 7.5,                // フィールド倍率（1 = ライン内 1344×672）
-  UNIT: null,            // 選手・ボール・カメラ・速度・飛び込み距離の倍率（null = S と同じ）
+  UNIT: 4.5,             // 選手・ボール・速度・カメラの倍率。小さいほどフィールドが大きく映る（4.5 で excite-field.html と同じ拡大率）
   FIELD: {               // S=1 換算
     W: 1344, H: 672, GOAL_W: 96, GOAL_H: 34, GOAL_D: 30,
     PA_D: 192, PA_W: 384, GA_D: 96, GA_W: 192, SPOT: 128, CIRCLE: 56, CORNER: 12,
@@ -331,7 +332,12 @@ const CONFIG = {
     [0.32, 0.14], [0.30, 0.39], [0.30, 0.61], [0.32, 0.86],
     [0.44, 0.40], [0.44, 0.60],
   ],
-  LEN: {                 // 長さ（S=1 換算）
+  LEN_S: {               // フィールドに合わせる長さ（S 倍）
+    PASS_MAX: 460,       // パス相手を探す距離
+    DIVE_DIST: 20,       // 飛び込みキャッチの移動距離（PlayerSprite に S 倍で渡す）
+    PUNCH_DIST: 27,      // 飛び込みパンチングの移動距離（同上）
+  },
+  LEN: {                 // 選手とボールの長さ（UNIT 倍）
     BALL_R: 2.5, POST_R: 1.6,
     DRIBBLE: 8,          // ドリブル中の足元からボールまで
     DRIBBLE_BOB: 3,      // ドリブルでボールが前後する幅
@@ -344,20 +350,17 @@ const CONFIG = {
     BODY_R: 7,           // 選手同士が重ならない半径
     KEEP_AWAY: 70,       // 再開時に相手が離れる距離
     SWITCH: 14,          // 操作選手の切り替えに必要な距離差
-    PASS_MAX: 460,       // パス相手を探す距離
-    DIVE_DIST: 20,       // 飛び込みキャッチの移動距離（PlayerSprite に UNIT 倍で渡す）
-    PUNCH_DIST: 27,      // 飛び込みパンチングの移動距離（同上）
     DIVE_REACH: 10,      // 飛び込み時に体と手が届く長さ
     PUNCH_REACH: 12,     // パンチングで拳が届く長さ
-    HAND_R: 5,           // 手・体のボール判定半径
-    STAND_R: 7,          // その場のキャッチの横幅
+    HAND_R: 6,           // 手・体のボール判定半径
+    STAND_R: 9,          // その場のキャッチの横幅
     HAND_Z: 12,          // 保持中のボールの高さ
-    DIVE_Z: 30, STAND_Z: 30, CROUCH_Z: 12, JUMP_Z: 46, // 各セーブが届く高さ
+    DIVE_Z: 40, STAND_Z: 32, CROUCH_Z: 14, JUMP_Z: 56, // 各セーブが届く高さ
   },
-  SPD: {                 // 速さ（S=1 換算／秒）
+  SPD: {                 // 速さ（UNIT 倍／秒）
     PLAYER: 122,         // 選手の最高速度
     DRIBBLE: 110,        // ドリブル中の最高速度
-    KEEPER: 100,
+    KEEPER: 104,
     SLIDE: 235,          // スライディングの初速
     PASS_ARRIVE: [120, 230], // パスが味方に届くときの速さ [短押し, 長押し]
     PASS_MAX: 430,
@@ -370,13 +373,13 @@ const CONFIG = {
     HARD: 330,           // これより速いボールは止め損ねることがある
     PUNCH_OVER: 455,     // これより速いシュートはパンチングを選ぶ
   },
-  ACC: {                 // 加速度（S=1 換算／秒²）
+  ACC: {                 // 加速度（UNIT 倍／秒²）
     PLAYER: 1500,        // 走り出し・切り返しの鋭さ
     STOP: 2600,          // 止まる鋭さ
     KICK_STOP: 700,      // キック動作中の減速
     SLIDE: 430,          // スライディングの減速
-    FRICTION: 135,       // 地面でのボールの減速
-    GRAVITY: 270,        // 浮き球の重力
+    FRICTION: 135,       // 地面でのボールの減速（飛距離を合わせるため S/UNIT で割って使う）
+    GRAVITY: 270,        // 浮き球の重力（同上）
   },
   TICK: {
     CHARGE: 54,          // 長押しで最大になるまで
@@ -415,7 +418,7 @@ const CONFIG = {
     RESTART_WAIT: 130, CORNER_WAIT: 240, KEEPER_HOLD: 110, KEEPER_HOLD_USER: 420,
   },
   KEEPER: {
-    REACT: 16,           // シュートへの反応時間
+    REACT: 20,           // シュートへの反応時間
     OUT: [10, 46],       // ゴールラインから前に出る距離 [ボールが遠い, 近い]
     OUT_NEAR: 420,       // この距離から前に出始める
     DIVE_LEAD: 28,       // ボール到達の何 tick 前に飛ぶか
@@ -427,14 +430,15 @@ const CONFIG = {
     DN: 1.13,            // 手前端までの距離（V に対する倍率）。奥/手前の縮尺比 = DN/(DN+1) = 0.53
     BALL: 0.35,          // ボールの画面位置（下から）
     SNEAR: 5,            // 手前端の縮尺（画面の高さ 864 のとき、長さ1 = 5px）
+    ACTOR: 1,            // 選手とボールの大きさ（1 = ボール位置の縮尺）。遠近では変えない
     SMOOTH: 0.08,        // 追従の速さ（1 tick ごと）
     EDGE_X: 150,         // ゴールラインの外側をどこまで映すか
-    EDGE_FAR: 125,       // 奥のタッチラインの外側をどこまで映すか
+    EDGE_FAR: 141,       // 奥のタッチラインの外側をどこまで映すか
     MAX_DPR: 3,          // 描画解像度の上限（重い端末は 1 か 2）
   },
   SCENE: {
-    GRASS: 40,           // ライン外の芝
-    BOARD: 46, BOARD_H: 13, TRACK: 700, LANE: 9, LANES: 3, STAND: 88, STAND_ROWS: 9, LINE: 1.4,
+    GRASS: 56,           // ライン外の芝
+    BOARD: 62, BOARD_H: 13, TRACK: 700, LANE: 9, LANES: 3, STAND: 104, STAND_ROWS: 9, LINE: 1.4,
     GRASS_A: '#348a31', GRASS_B: '#3f9a3a', TRACK_COLOR: '#b4533c', LANE_COLOR: '#f1d9d0',
   },
   INPUT: { DEAD: 12, STICK_R: 46 }, // ジョイスティックの遊びと半径（CSS px）
@@ -460,7 +464,8 @@ const BTN = { A: 1, B: 2, X: 4, Y: 8, L: 16, R: 32 };
 function createSim(C, motion) {
   const S = C.S, U = C.UNIT ?? S, T = C.TPS, TAU = Math.PI * 2, R2 = Math.SQRT1_2;
   const scale = (o, m) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.map(x => x * m) : v * m]));
-  const N = scale(C.LEN, U), V = scale(C.SPD, U / T), A = scale(C.ACC, U / T / T), K = C.TICK, AI = C.AI, GK = C.KEEPER;
+  const N = { ...scale(C.LEN, U), ...scale(C.LEN_S, S) }, V = scale(C.SPD, U / T), A = scale(C.ACC, U / T / T), K = C.TICK, AI = C.AI, GK = C.KEEPER;
+  A.FRICTION *= U / S; A.GRAVITY *= U / S;            // ボールの速さは変えず、飛距離と滞空時間をフィールドに合わせる（仕様書5章）
   const SP = motion.SPRITE;
   SP.DIVE_DIST = N.DIVE_DIST; SP.PUNCH_DIST = N.PUNCH_DIST; // 飛び込み距離をワールド座標に合わせる
 
@@ -572,8 +577,8 @@ function createSim(C, motion) {
       v = mix(V.SHOT, k.c);
       const a = Math.atan2(ey, ex) + (rnd(g) + rnd(g) - 1) * (k.ai ? C.RATE.AI_SHOT_NOISE : C.RATE.SHOT_NOISE) * (1 + k.c), t = d / v;
       dx = Math.cos(a); dy = Math.sin(a);
-      const tz = lerp(3, 37, k.c ** 1.4) * U;             // ゴール到達時の高さ。最大まで溜めると枠を越えることがある
-      vz = Math.min(tz / t + A.GRAVITY * t / 2, V.LONG_Z[1]);
+      const tz = lerp(3, 37, k.c ** 1.4) * S;             // ゴール到達時の高さ。最大まで溜めると枠を越えることがある
+      vz = Math.min(tz / t + A.GRAVITY * t / 2, V.LONG_Z[1] * 1.5);
     } else if (k.type === 'pass' && k.to != null) {
       const m = g.players[k.to]; target = m.id;
       let tx = m.x, ty = m.y, arrive = mix(V.PASS_ARRIVE, k.c);
@@ -592,10 +597,10 @@ function createSim(C, motion) {
     if (thr && !(k.type === 'pass' && target != null)) { v = mix(V.THROW, k.c); vz = mix(V.THROW_Z, k.c); }
     if (target == null && k.type !== 'shot') {            // 落下点に近い味方を受け手にする
       const t = vz ? 2 * vz / A.GRAVITY : v / A.FRICTION * 0.5, lx = b.x + dx * v * t, ly = b.y + dy * v * t;
-      let bd = 130 * U;
+      let bd = 130 * S;
       for (const m of g.players) if (m.team === p.team && m !== p && !m.gk) { const d = Math.hypot(m.x - lx, m.y - ly); if (d < bd) { bd = d; target = m.id; } }
     }
-    Object.assign(b, { vx: dx * v, vy: dy * v, vz, curve: (k.curve || 0) * C.RATE.CURVE / T, owner: -1, held: false, lastTeam: p.team, kicker: p.id, shooter: p.id, kickTick: g.tick, missed: [] });
+    Object.assign(b, { vx: dx * v, vy: dy * v, vz, curve: (k.curve || 0) * C.RATE.CURVE * U / S / T, owner: -1, held: false, lastTeam: p.team, kicker: p.id, shooter: p.id, kickTick: g.tick, missed: [] });
     if (thr) b.z = N.HAND_Z * 2;
     g.pass = target == null ? null : { team: p.team, to: target };
     g.events.push({ type: k.type, id: p.id });
@@ -627,7 +632,7 @@ function createSim(C, motion) {
     if (b.curve) {
       const c = Math.cos(b.curve), s = Math.sin(b.curve), vx = b.vx;
       b.vx = vx * c - b.vy * s; b.vy = vx * s + b.vy * c;
-      b.curve *= 1 - C.RATE.CURVE_DECAY / T;
+      b.curve *= 1 - C.RATE.CURVE_DECAY * U / S / T;
     }
     b.x += b.vx; b.y += b.vy;
     if (b.z > 0 || b.vz > 0) {
@@ -735,16 +740,16 @@ function createSim(C, motion) {
   function homeTarget(g, p) {
     const s = sideOf(p.team), b = g.ball, h = home(p.team, p.i), r = role(p.i);
     if (g.phase === 'restart' && g.restart.type === 'kickoff') return { x: p.x, y: p.y };
-    const push = (b.lastTeam === p.team ? AI.PUSH_ATTACK : AI.PUSH_DEFEND)[r] * U;
+    const push = (b.lastTeam === p.team ? AI.PUSH_ATTACK : AI.PUSH_DEFEND)[r] * S;
     let x = h.x + (b.x - CX) * AI.FOLLOW_X + s * push, y = h.y + (b.y - CY) * AI.FOLLOW_Y;
-    y += Math.sin(g.tick / 170 + p.id * 1.9) * 22 * U; x += Math.sin(g.tick / 230 + p.id * 2.7) * 18 * U;
+    y += Math.sin(g.tick / 170 + p.id * 1.9) * 22 * S; x += Math.sin(g.tick / 230 + p.id * 2.7) * 18 * S;
     if (g.phase === 'restart' && g.restart.type === 'corner') { // コーナー：ゴール前に集まる
       const atk = p.team === g.restart.team, gx = atk ? oppX(p.team) : ownX(p.team), inn = atk ? -s : s;
       const n = atk ? [6, 7, 9, 10, 5].indexOf(p.i) : [2, 3, 1, 4, 6, 7].indexOf(p.i);
-      if (n >= 0) return { x: gx + inn * (atk ? 95 + n % 2 * 35 : 60 + n % 3 * 22) * U, y: CY + ((n + 0.5) / (atk ? 5 : 6) - 0.5) * 200 * U };
+      if (n >= 0) return { x: gx + inn * (atk ? 95 + n % 2 * 35 : 60 + n % 3 * 22) * S, y: CY + ((n + 0.5) / (atk ? 5 : 6) - 0.5) * 200 * S };
     }
     if (b.lastTeam !== p.team && r === 0) {                    // DF：近い相手とゴールの間に入る
-      let m = null, md = 95 * U;
+      let m = null, md = 95 * S;
       for (const o of g.players) if (o.team !== p.team && !o.gk) { const d = Math.hypot(o.x - x, o.y - y); if (d < md) { md = d; m = o; } }
       if (m) { x = lerp(x, m.x - s * 22 * U, 0.6); y = lerp(y, lerp(m.y, CY, 0.12), 0.6); }
     }
@@ -788,7 +793,7 @@ function createSim(C, motion) {
       const p = g.players[g.restart.taker], type = g.restart.type;
       p.mx = p.my = 0;
       if (!p.act && g.pt > (type === 'corner' ? AI.CORNER_WAIT : AI.RESTART_WAIT)) {
-        if (type === 'corner') startKick(g, p, { type: 'long', dx: oppX(team) - sideOf(team) * 95 * U - p.x, dy: CY - p.y, c: 0.12 + rnd(g) * 0.2, curve: 0, to: null });
+        if (type === 'corner') startKick(g, p, { type: 'long', dx: oppX(team) - sideOf(team) * 95 * S - p.x, dy: CY - p.y, c: 0.12 + rnd(g) * 0.2, curve: 0, to: null });
         else if (type === 'goalkick') keeperKick(g, p);
         else startKick(g, p, { type: 'pass', dx: 0, dy: 0, c: 0.2, curve: 0, to: null });
       }
@@ -806,8 +811,8 @@ function createSim(C, motion) {
   function ownerAI(g, p) {
     if (p.act && !p.act.soft || p.think > g.tick) return;
     p.think = g.tick + AI.THINK;
-    const s = sideOf(p.team), gx = oppX(p.team), d = Math.hypot(gx - p.x, CY - p.y) / U, near = nearestOpp(g, p) / U;
-    if (d < AI.SHOOT_DIST && Math.abs(p.y - CY) < AI.SHOOT_Y * U && Math.abs(gx - p.x) > 20 * U && (rnd(g) < AI.SHOOT_RATE || d < 110 || near < 24)) {
+    const s = sideOf(p.team), gx = oppX(p.team), d = Math.hypot(gx - p.x, CY - p.y) / S, near = nearestOpp(g, p) / U;
+    if (d < AI.SHOOT_DIST && Math.abs(p.y - CY) < AI.SHOOT_Y * S && Math.abs(gx - p.x) > 20 * U && (rnd(g) < AI.SHOOT_RATE || d < 110 || near < 24)) {
       const k = g.players[(1 - p.team) * 11];
       return startKick(g, p, { type: 'shot', dx: s, dy: k.y > CY + (rnd(g) - 0.5) * 30 * U ? -1 : 1, c: 0.1 + rnd(g) * 0.75, curve: 0, to: null, ai: true });
     }
@@ -816,8 +821,8 @@ function createSim(C, motion) {
       let best = null, bs = press ? 25 : 90;
       for (const m of g.players) {
         if (m.team !== p.team || m === p || m.gk) continue;
-        const l = dist(m, p) / U; if (l < 45 || l > 400) continue;
-        const sc = (m.x - p.x) * s / U * 0.6 + Math.min(lane(g, p, m), 60) * 1.6 - Math.abs(l - 160) * 0.25 + rnd(g) * 40;
+        const l = dist(m, p) / S; if (l < 45 || l > 400) continue;
+        const sc = (m.x - p.x) * s / S * 0.6 + Math.min(lane(g, p, m), 60) * 1.6 - Math.abs(l - 160) * 0.25 + rnd(g) * 40;
         if (sc > bs) { bs = sc; best = m; }
       }
       if (best) return startKick(g, p, { type: 'pass', dx: 0, dy: 0, c: 0.15 + rnd(g) * 0.3, curve: 0, to: best.id, ai: true });
@@ -884,9 +889,9 @@ function createSim(C, motion) {
       if (first) for (const o of g.players) if (o !== p && !o.stun && intercept(g, o).t < q.t - 6) { first = false; break; }
       if (first) { runTo(p, q, 1, 1); if (db < 16) still(p, 'crouchCatch'); return; }
     }
-    const dx = b.x - gx, dy = b.y - CY, d = Math.hypot(dx, dy) || 1, near = 1 - clamp(d / U / GK.OUT_NEAR, 0, 1);
-    const out = mix(GK.OUT, near) * U;
-    runTo(p, { x: gx + s * Math.max(out * Math.abs(dx) / d, GK.OUT[0] * U), y: clamp(CY + dy / d * (out + GW * 0.28), dim.GY0 + 6 * U, dim.GY1 - 6 * U) }, near > 0.3 ? 1 : 0.6, 1.5);
+    const dx = b.x - gx, dy = b.y - CY, d = Math.hypot(dx, dy) || 1, near = 1 - clamp(d / S / GK.OUT_NEAR, 0, 1);
+    const out = mix(GK.OUT, near) * S;
+    runTo(p, { x: gx + s * Math.max(out * Math.abs(dx) / d, GK.OUT[0] * S), y: clamp(CY + dy / d * (out + GW * 0.28), dim.GY0 + 6 * U, dim.GY1 - 6 * U) }, near > 0.3 ? 1 : 0.6, 1.5);
   }
   // 飛び込み・キャッチの当たり判定。触れたら true
   function keeperTouch(g, p) {
@@ -1222,7 +1227,8 @@ function createView(canvas, C, sim, teams) {
   // --- 選手とボール ---
   const PS = PlayerSprite, SP = PS.SPRITE;
   const kits = teams.map(t => PS.makeTeam(t.kit, t.gk));
-  const unit = s => Math.max(1, Math.round(SP.SCALE * s * U)); // スプライトと同じ整数倍率
+  // 選手とボールの整数倍率。画面のどこでも同じ（遠近で変えない）
+  const actor = () => CAM.ACTOR * SN * U * (1 - CAM.BALL * (1 - RATIO)), unit = () => Math.max(1, Math.round(SP.SCALE * actor()));
   function stateOf(g, p) { // 状態 → PlayerSprite.draw の st
     const a = p.act, base = { gk: p.gk, dir: p.dir, z: 0 };
     if (a?.dive) return { ...base, anim: 'stand', dive: a.dive, flip: p.team === 1, punch: a.punch, tick: a.t };
@@ -1249,16 +1255,16 @@ function createView(canvas, C, sim, teams) {
     return PS.ballPoint(st.anim, st.dir, st.tick);
   }
   function drawPlayer(g, p) {
-    const q = project(p.x, p.y), k = unit(q.s), b = g.ball;
+    const q = project(p.x, p.y), k = unit(), b = g.ball;
     if (q.x < -40 * k || q.x > VW + 40 * k || q.y < -10 * k || q.y > VH + 50 * k) return;
     const hold = b.owner === p.id && b.held && heldPoint(g, p);
     const ball = () => drawBall(q.x + hold.x * k, q.y + (hold.y + 3) * k, k, 0);
     if (hold && !hold.front) ball();
-    PS.draw(ctx, kits[p.team], stateOf(g, p), q.x, q.y, q.s * U);
+    PS.draw(ctx, kits[p.team], stateOf(g, p), q.x, q.y, actor());
     if (hold && hold.front) ball();
   }
   function drawMarker(g, p, color, charge) {
-    const q = project(p.x, p.y), k = unit(q.s), x = Math.round(q.x), y = Math.round(q.y) - 37 * k;
+    const q = project(p.x, p.y), k = unit(), x = Math.round(q.x), y = Math.round(q.y) - 37 * k;
     for (const [c, e] of [['#200818', 1], [color, 0]]) { ctx.fillStyle = c; for (let j = -e; j < 4 + e; j++) { const w = Math.max(0, 4 - j) + e - (j < 0 ? 1 : 0); ctx.fillRect(x - w * k, y + j * k, w * 2 * k, k); } }
     if (charge != null) { // 溜めゲージ
       const w = 22 * k, gy = Math.round(q.y) + 5 * k;
@@ -1285,7 +1291,7 @@ function createView(canvas, C, sim, teams) {
     const b = g.ball, list = g.players.map(p => ({ y: p.y, draw: () => drawPlayer(g, p) }));
     list.push({ y: D.GY1, draw: () => { goal(D.L, -1, true); goal(D.R, 1, true); } });
     if (!b.held) {
-      const q = project(b.x, b.y), k = unit(q.s);
+      const q = project(b.x, b.y), k = unit();
       if (b.z > 0) drawShadow(q.x, q.y, k);
       list.push({ y: b.y, draw: () => { if (!b.z) drawShadow(q.x + k, q.y + k, k); drawBall(q.x, q.y - b.z * q.s, k, b.spin); } });
     }
