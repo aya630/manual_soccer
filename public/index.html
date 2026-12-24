@@ -29,6 +29,7 @@
   #title h1{margin:0;font-size:clamp(26px,11vmin,60px);font-weight:900;line-height:1.1;color:#ffd400;text-shadow:var(--edge)}
   #title dl{margin:0;display:grid;grid-template-columns:repeat(2,auto 1fr);gap:4px 10px;text-align:left;font-size:14px} #title dt{color:#ffd400} #title dd{margin:0 14px 0 0;font-weight:400}
   #start{min-height:48px;padding:0 36px;border:3px solid #200818;background:#e23a1e;color:#fff;font:inherit;font-size:20px;font-weight:900} #start:disabled{background:#555} #start:focus-visible{outline:3px solid #fff}
+  .replay #pad{opacity:.35} .replay #who{visibility:hidden}
   #turn{position:fixed;inset:0;display:none;place-items:center;background:#10240f;font-size:20px;text-align:center}
   @media (orientation:portrait){#turn{display:grid}}
 </style>
@@ -55,6 +56,7 @@
     <dt>左側</dt><dd>移動（8方向）</dd><dt>Y</dt><dd>パス</dd>
     <dt>X</dt><dd>シュート（自陣はクリア）</dd><dt>B</dt><dd>グラウンダー／守備時スライディング</dd>
     <dt>A</dt><dd>ロングキック</dd><dt>L・R</dt><dd>左・右に曲がるロングキック</dd>
+    <dt>A</dt><dd>キーパー時：キャッチ</dd><dt>B</dt><dd>キーパー時：パンチング</dd>
   </dl>
   <div>長く押すほど強く蹴る（シュートは溜めすぎると枠を越える）</div>
   <button id="start" disabled>読み込み中</button>
@@ -395,40 +397,54 @@ const CONFIG = {
     SLIDE_HOME: 10,      // スライディングの向きを補正する時間
     STEAL_GUARD: 40,     // ボールを得た直後に奪われない時間
     STUN: 30,            // 奪われた後に動けない時間
-    GOAL: 300, OUT: 70,  // 得点後・ラインを割った後の間
+    OUT: 70,             // ラインを割った後の間
+    GOAL: 850,           // 得点から次のキックオフまで（リプレイの時間を含む）
   },
   RATE: {
     BOUNCE: 0.52, BOUNCE_ROLL: 0.80, POST: 0.72,
     CURVE: 0.95,         // カーブの曲がり（ラジアン／秒）
     CURVE_DECAY: 0.55,   // カーブの弱まり（／秒）
     STEAL_USER: 0.030,   // 体を寄せて奪う確率（1 tick ごと・操作中の選手）
-    STEAL_AI: 0.011,     // 同上（AI）
     HARD_TRAP: 0.55,     // 速いボールを止められる確率
     SHOT_NOISE: 0.05,    // シュートのばらつき（ラジアン）
-    AI_SHOT_NOISE: 0.13, // 同上（AI）
-    AI_PASS_NOISE: 0.10, // AIのパスのばらつき（ラジアン）
     PARRY: [0.5, 1.9],   // 弾く向き（ラジアン。0 = 正面、1.57 = 真横、それ以上は後ろ）
   },
+  LEVEL: 'NORMAL',       // CPU の強さ：EASY / NORMAL / HARD
+  LEVELS: {
+    // SPEED 最高速度に対する割合、DRIBBLE ドリブル時の同割合、THINK 判断の間隔、PRESS 奪いに行く人数、STEAL 体を寄せて奪う確率（1 tick ごと）、
+    // SLIDE スライディングの確率（同）、SHOOT シュートを選ぶ確率、SHOT/PASS_NOISE ばらつき（ラジアン）、REACT キーパーの反応時間、FAIL 速いボールを弾く確率
+    EASY:   { SPEED: 0.74, DRIBBLE: 0.86, THINK: 44, PRESS: 1, STEAL: 0.002, SLIDE: 0.0010, SHOOT: 0.12, SHOT_NOISE: 0.24, PASS_NOISE: 0.26, REACT: 36, FAIL: 0.40 },
+    NORMAL: { SPEED: 0.80, DRIBBLE: 0.96, THINK: 32, PRESS: 1, STEAL: 0.004, SLIDE: 0.0025, SHOOT: 0.20, SHOT_NOISE: 0.18, PASS_NOISE: 0.18, REACT: 32, FAIL: 0.30 },
+    HARD:   { SPEED: 0.95, DRIBBLE: 1.00, THINK: 18, PRESS: 2, STEAL: 0.011, SLIDE: 0.0100, SHOOT: 0.35, SHOT_NOISE: 0.13, PASS_NOISE: 0.10, REACT: 28, FAIL: 0.25 },
+    MATE:   { SPEED: 0.95, DRIBBLE: 1.00, THINK: 18, PRESS: 2, STEAL: 0.011, SLIDE: 0,      SHOOT: 0.35, SHOT_NOISE: 0.13, PASS_NOISE: 0.10, REACT: 28, FAIL: 0.25 }, // プレイヤーの味方
+  },
   AI: {
-    SPEED: 0.95,         // 最高速度に対する割合
-    THINK: 18,           // 判断の間隔
-    PRESS: 2,            // 奪いに行く人数
-    PRESS_MATE: 1,       // プレイヤー側で味方AIが寄せる人数
-    SHOOT_DIST: 235, SHOOT_Y: 170, SHOOT_RATE: 0.35,
+    SHOOT_DIST: 235, SHOOT_Y: 170,
+    FORWARD: 0.6,        // 前へのパスを好む度合い
     PASS_RATE: 0.12, PRESSURE: 45,
-    SLIDE_RATE: 0.010,
     PUSH_ATTACK: [60, 140, 230],  // 攻撃時の押し上げ [DF, MF, FW]
-    PUSH_DEFEND: [-10, -20, 40],  // 守備時
+    LINE: [              // 味方AIの守備時の位置（自ゴールからの距離）。ボールより gap だけ下がり、min より下がらず max より上がらない
+      { gap: 80, min: 110, max: 330 },   // DF（min 110 = ゴールエリアの少し前）
+      { gap: 25, min: 175, max: 480 },   // MF
+      { gap: -130, min: 400, max: 760 }, // FW
+    ],
+    LINE_CPU: [          // CPU の守備時の位置（味方AIより深め）
+      { gap: 130, min: 75, max: 280 }, { gap: 50, min: 140, max: 440 }, { gap: -130, min: 400, max: 760 },
+    ],
+    CLEAR: 0.7,          // 味方AIが自陣ペナルティエリアで拾ったときのクリアの強さ（0〜1）
     FOLLOW_X: 0.6, FOLLOW_Y: 0.3, // ボールに合わせて動く割合
     RESTART_WAIT: 130, CORNER_WAIT: 240, KEEPER_HOLD: 110, KEEPER_HOLD_USER: 420,
   },
   KEEPER: {
-    REACT: 28,           // シュートへの反応時間
     OUT: [10, 46],       // ゴールラインから前に出る距離 [ボールが遠い, 近い]
     OUT_NEAR: 420,       // この距離から前に出始める
     DIVE_LEAD: 28,       // ボール到達の何 tick 前に飛ぶか
-    CATCH_FAIL: 0.25,    // 速いボールを弾いてしまう確率
     RUSH_R: 32,          // ドリブルの足元へ飛び込む距離
+  },
+  REPLAY: {
+    START: 130,          // 得点の何 tick 後に流し始めるか
+    BEFORE: 330, AFTER: 80, // 得点の前後どこまで流すか（tick）
+    RATE: 0.6,           // 再生の速さ（1 = 等速）
   },
   CAMERA: {
     V: 240,              // 見える奥行き
@@ -491,6 +507,7 @@ function createSim(C, motion) {
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
+  const lv = (g, team) => C.LEVELS[g.human[team] ? 'MATE' : C.LEVEL];
   const sideOf = team => team ? -1 : 1;           // 攻める向き
   const ownX = team => team ? dim.R : dim.L, oppX = team => team ? dim.L : dim.R;
   const role = i => i === 0 ? -1 : i < 5 ? 0 : i < 9 ? 1 : 2;
@@ -512,7 +529,7 @@ function createSim(C, motion) {
   };
   function create(seed = 1) {
     const g = { tick: 0, seed: seed | 0, score: [0, 0], phase: 'restart', pt: 0, restart: null, ctrl: [-1, -1], human: [false, false],
-      charge: [null, null], buffer: [null, null], prev: [0, 0], pass: null, lastGoal: null, events: [],
+      charge: [null, null], buffer: [null, null], prev: [0, 0], stick: [null, null], pass: null, lastGoal: null, events: [],
       ball: { x: CX, y: CY, z: 0, vx: 0, vy: 0, vz: 0, curve: 0, owner: -1, held: false, got: 0, lastTeam: 0, kicker: -1, shooter: -1, kickTick: -999, missed: [], spin: 0 },
       players: [] };
     for (let team = 0; team < 2; team++) for (let i = 0; i < 11; i++) g.players.push({ id: team * 11 + i, team, i, gk: i === 0,
@@ -583,7 +600,7 @@ function createSim(C, motion) {
       const gx = oppX(p.team), aim = CY + (k.dy ? Math.sign(k.dy) * GW * 0.38 : clamp(p.y - CY, -GW * 0.2, GW * 0.2));
       const ex = gx - b.x, ey = aim - b.y, d = Math.hypot(ex, ey) || 1;
       v = mix(V.SHOT, k.c);
-      const a = Math.atan2(ey, ex) + (rnd(g) + rnd(g) - 1) * (k.ai ? C.RATE.AI_SHOT_NOISE : C.RATE.SHOT_NOISE) * (1 + k.c), t = d / v;
+      const a = Math.atan2(ey, ex) + (rnd(g) + rnd(g) - 1) * (k.ai ? lv(g, p.team).SHOT_NOISE : C.RATE.SHOT_NOISE) * (1 + k.c), t = d / v;
       dx = Math.cos(a); dy = Math.sin(a);
       const tz = lerp(3, 37, k.c ** 1.4) * S;             // ゴール到達時の高さ。最大まで溜めると枠を越えることがある
       vz = Math.min(tz / t + A.GRAVITY * t / 2, V.LONG_Z[1] * 1.5);
@@ -598,7 +615,7 @@ function createSim(C, motion) {
       }
       const d = Math.hypot(tx - b.x, ty - b.y) || 1;
       dx = (tx - b.x) / d; dy = (ty - b.y) / d;
-      if (k.ai) { const e = (rnd(g) + rnd(g) - 1) * C.RATE.AI_PASS_NOISE, c = Math.cos(e), s = Math.sin(e); [dx, dy] = [dx * c - dy * s, dx * s + dy * c]; }
+      if (k.ai) { const e = (rnd(g) + rnd(g) - 1) * lv(g, p.team).PASS_NOISE, c = Math.cos(e), s = Math.sin(e); [dx, dy] = [dx * c - dy * s, dx * s + dy * c]; }
       if (thr) { const t = 0.6 * T; v = Math.min(d / t, V.THROW[1]); vz = V.THROW_Z[0]; }
     } else if (k.type === 'long') { v = mix(V.LONG, k.c); vz = mix(V.LONG_Z, k.c); }
     else v = mix(V.GROUND, k.type === 'pass' ? k.c * 0.4 : k.c);
@@ -665,6 +682,8 @@ function createSim(C, motion) {
   function chooseCtrl(g, team) {
     const b = g.ball, cur = g.players[g.ctrl[team]];
     if (g.phase === 'restart' && g.restart.team === team) return g.restart.taker;
+    // 自陣ペナルティエリアにボールがある間はキーパー（味方へ蹴り出したボールは除く）。ほかの選手は味方AIが動かす
+    if (g.phase === 'play' && inPA(team, b.x, b.y) && !(b.owner < 0 && g.pass?.team === team)) return team * 11;
     if (b.owner >= 0 && g.players[b.owner].team === team) return b.owner;
     if (g.pass && g.pass.team === team) return g.pass.to;
     if (cur && !cur.gk && cur.act?.name === 'slide') return cur.id;
@@ -681,10 +700,22 @@ function createSim(C, motion) {
     const p = g.players[g.ctrl[team]], pressed = inp.b & ~g.prev[team], released = g.prev[team] & ~inp.b, b = g.ball;
     g.prev[team] = inp.b;
     if (!p) return;
+    // キーパーへ切り替わった瞬間のスティックは無視する（倒し直すか離すまで自動で動く）
+    if (p.gk && g.last !== undefined && g.last[team] !== p.id) g.stick[team] = { x: inp.x, y: inp.y };
+    const k0 = g.stick[team];
+    if (k0 && (!p.gk || k0.x !== inp.x || k0.y !== inp.y || !inp.x && !inp.y)) g.stick[team] = null;
+    if (g.stick[team]) inp = { x: 0, y: 0, b: inp.b };
     const n = inp.x && inp.y ? R2 : 1, stick = !!(inp.x || inp.y);
-    p.mx = inp.x * n; p.my = inp.y * n; p.ms = 1;
     const mine = b.owner === p.id, coming = b.owner < 0 && g.pass?.team === team;
+    if (p.gk && !mine && g.phase === 'play') {              // キーパー：動かさなければ自動、A キャッチ、B パンチング
+      if (stick) { p.mx = inp.x * n; p.my = inp.y * n; p.ms = 1; }
+      g.charge[team] = null;
+      if (pressed & (BTN.A | BTN.B)) keeperAct(g, p, inp, !!(pressed & BTN.B));
+      return;
+    }
+    p.mx = inp.x * n; p.my = inp.y * n; p.ms = 1;
     if (coming && !stick) runTo(p, intercept(g, p), 1);     // 無入力ならパスを迎えに行く
+    if (g.phase === 'goal' && g.pt > C.REPLAY.START + 40 && pressed) g.pt = K.GOAL;   // ボタンでリプレイを飛ばす
     if (g.phase === 'goal' || g.phase === 'out') { g.charge[team] = null; return; }
     if (g.phase === 'restart') {
       if (g.restart.team !== team) return;
@@ -748,8 +779,8 @@ function createSim(C, motion) {
   function homeTarget(g, p) {
     const s = sideOf(p.team), b = g.ball, h = home(p.team, p.i), r = role(p.i);
     if (g.phase === 'restart' && g.restart.type === 'kickoff') return { x: p.x, y: p.y };
-    const push = (b.lastTeam === p.team ? AI.PUSH_ATTACK : AI.PUSH_DEFEND)[r] * S;
-    let x = h.x + (b.x - CX) * AI.FOLLOW_X + s * push, y = h.y + (b.y - CY) * AI.FOLLOW_Y;
+    const L = (g.human[p.team] ? AI.LINE : AI.LINE_CPU)[r], depth = (b.x - ownX(p.team)) * s / S;
+    let x = b.lastTeam === p.team ? h.x + (b.x - CX) * AI.FOLLOW_X + s * AI.PUSH_ATTACK[r] * S : ownX(p.team) + s * clamp(depth - L.gap, L.min, L.max) * S, y = h.y + (b.y - CY) * AI.FOLLOW_Y;
     y += Math.sin(g.tick / 170 + p.id * 1.9) * 22 * S; x += Math.sin(g.tick / 230 + p.id * 2.7) * 18 * S;
     if (g.phase === 'restart' && g.restart.type === 'corner') { // コーナー：ゴール前に集まる
       const atk = p.team === g.restart.team, gx = atk ? oppX(p.team) : ownX(p.team), inn = atk ? -s : s;
@@ -773,14 +804,14 @@ function createSim(C, motion) {
     const mates = g.players.filter(p => p.team === team && !p.gk && p.id !== me);
     let busy = new Set();
     if (g.phase === 'play' && owner && owner.team !== team && !b.held) {   // プレス
-      const order = [...mates].sort((p, q) => dist(p, b) - dist(q, b)), n = g.human[team] ? AI.PRESS_MATE : AI.PRESS;
+      const order = [...mates].sort((p, q) => dist(p, b) - dist(q, b)), n = lv(g, team).PRESS;
       for (const p of order.slice(0, n)) {
         busy.add(p.id);
-        const lead = g.human[team] || p !== order[0] ? 34 : 6, s = sideOf(team);
+        const lead = p !== order[0] ? 34 : 6, s = sideOf(team);
         const q = { x: b.x + owner.vx * 14 - s * lead * U, y: b.y + owner.vy * 14 + (CY - b.y) * 0.06 };
         runTo(p, q, 1, 1);
         const d = dist(p, b);
-        if (!p.act && !p.stun && !g.human[team] && d > 13 * U && d < 34 * U && rnd(g) < AI.SLIDE_RATE)
+        if (!p.act && !p.stun && d > 13 * U && d < 34 * U && rnd(g) < lv(g, team).SLIDE)
           slide(g, p, [(b.x + owner.vx * 10 - p.x) / d, (b.y + owner.vy * 10 - p.y) / d]);
       }
     } else if (g.phase === 'play' && b.owner < 0) {                         // こぼれ球・パス
@@ -791,6 +822,11 @@ function createSim(C, motion) {
     }
     for (const p of mates) {
       if (busy.has(p.id)) continue;
+      if (b.owner === p.id && g.human[team] && g.phase === 'play' && inPA(team, p.x, p.y)) { // 味方AI：自陣ペナルティエリアで拾ったらすぐクリア
+        p.mx = p.my = 0;
+        if (!p.act || p.act.soft) startKick(g, p, { type: 'long', dx: sideOf(team), dy: (p.y < CY ? -1 : 1) * (0.25 + rnd(g) * 0.35), c: AI.CLEAR, curve: 0, to: null });
+        continue;
+      }
       if (b.owner === p.id) { if (g.phase === 'play') ownerAI(g, p); else p.mx = p.my = 0; continue; }
       const q = homeTarget(g, p), far = Math.hypot(q.x - p.x, q.y - p.y) > 60 * U;
       runTo(p, q, far ? 1 : 0.6, 4);
@@ -818,9 +854,9 @@ function createSim(C, motion) {
   }
   function ownerAI(g, p) {
     if (p.act && !p.act.soft || p.think > g.tick) return;
-    p.think = g.tick + AI.THINK;
+    p.think = g.tick + lv(g, p.team).THINK;
     const s = sideOf(p.team), gx = oppX(p.team), d = Math.hypot(gx - p.x, CY - p.y) / S, near = nearestOpp(g, p) / U;
-    if (d < AI.SHOOT_DIST && Math.abs(p.y - CY) < AI.SHOOT_Y * S && Math.abs(gx - p.x) > 20 * U && (rnd(g) < AI.SHOOT_RATE || d < 110 || near < 24)) {
+    if (d < AI.SHOOT_DIST && Math.abs(p.y - CY) < AI.SHOOT_Y * S && Math.abs(gx - p.x) > 20 * U && (rnd(g) < lv(g, p.team).SHOOT || d < 110 || near < 24)) {
       const k = g.players[(1 - p.team) * 11];
       return startKick(g, p, { type: 'shot', dx: s, dy: k.y > CY + (rnd(g) - 0.5) * 30 * U ? -1 : 1, c: 0.1 + rnd(g) * 0.75, curve: 0, to: null, ai: true });
     }
@@ -830,7 +866,7 @@ function createSim(C, motion) {
       for (const m of g.players) {
         if (m.team !== p.team || m === p || m.gk) continue;
         const l = dist(m, p) / S; if (l < 45 || l > 400) continue;
-        const sc = (m.x - p.x) * s / S * 0.6 + Math.min(lane(g, p, m), 60) * 1.6 - Math.abs(l - 160) * 0.25 + rnd(g) * 40;
+        const sc = (m.x - p.x) * s / S * AI.FORWARD + Math.min(lane(g, p, m), 60) * 1.6 - Math.abs(l - 160) * 0.25 + rnd(g) * 40;
         if (sc > bs) { bs = sc; best = m; }
       }
       if (best) return startKick(g, p, { type: 'pass', dx: 0, dy: 0, c: 0.15 + rnd(g) * 0.3, curve: 0, to: best.id, ai: true });
@@ -858,6 +894,17 @@ function createSim(C, motion) {
     p.vx = p.vy = 0; p.dir = p.team ? 4 : 0;
     g.events.push({ type: punch ? 'punch' : 'dive', id: p.id });
   }
+  function keeperAct(g, p, inp, punch) { // 手動のキャッチとパンチング。方向を入れるとその向きへ、無ければボールへ飛ぶ
+    if (p.act || p.stun) return;
+    const s = sideOf(p.team), fwd = inp.x * s > 0;
+    let q = null, qd = Infinity;
+    for (const o of predict(g)) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < qd) { qd = d; q = o; } }
+    if (g.ball.owner >= 0) q = g.ball;
+    const a = q.y - p.y;
+    if (inp.y) dive(g, p, inp.y, punch, fwd);
+    else if (!punch && !fwd && Math.abs(a) < N.STAND_R * 1.5) still(p, q.z < 7 * U ? 'crouchCatch' : q.z < 26 * U ? 'standCatch' : 'jumpCatch');
+    else dive(g, p, a || 1, punch, fwd);
+  }
   const still = (p, name) => { p.act = { name, t: 0, done: false }; p.vx = p.vy = 0; p.dir = p.team ? 4 : 0; };
   function keeperAI(g, p) {
     const b = g.ball, s = sideOf(p.team), gx = ownX(p.team);
@@ -877,7 +924,7 @@ function createSim(C, motion) {
         if (!line && (q0.x - gx) * s > 0 && (q1.x - gx) * s <= 0) { line = hit(gx); break; }
       }
       if (at && line && Math.abs(line.y - CY) < GW / 2 + 10 * U && line.z < dim.GZ + 8 * U) {
-        if (g.tick - b.kickTick < GK.REACT) { p.mx = p.my = 0; return; }
+        if (g.tick - b.kickTick < lv(g, p.team).REACT) { p.mx = p.my = 0; return; }
         const a = at.y - p.y, abs = Math.abs(a);
         if (abs < N.STAND_R) {
           if (at.t <= 11) still(p, at.z < 7 * U ? 'crouchCatch' : at.z < 26 * U ? 'standCatch' : 'jumpCatch');
@@ -919,7 +966,7 @@ function createSim(C, motion) {
     a.done = true;
     const from = g.players[b.owner];
     if (from) { from.stun = K.STUN; from.act = null; }
-    const hard = Math.hypot(b.vx, b.vy) > V.HARD && rnd(g) < GK.CATCH_FAIL;
+    const hard = Math.hypot(b.vx, b.vy) > V.HARD && rnd(g) < lv(g, p.team).FAIL;
     if (a.punch || hard) {                                    // 弾く：外側・前方へ
       const an = mix(C.RATE.PARRY, rnd(g));
       loose(g, Math.cos(an) * s * V.PUNCH, Math.sin(an) * ay * V.PUNCH, V.PUNCH_Z, p.team, p.id);
@@ -961,7 +1008,7 @@ function createSim(C, motion) {
       return;
     }
     const taker = g.phase === 'restart' && g.restart.taker === p.id, frozen = p.stun || taker;
-    const max = (p.gk ? V.KEEPER : b.owner === p.id ? V.DRIBBLE : V.PLAYER) * (g.human[p.team] && g.ctrl[p.team] === p.id ? 1 : AI.SPEED) * p.ms;
+    const max = (p.gk ? V.KEEPER : b.owner === p.id ? V.DRIBBLE : V.PLAYER) * (g.human[p.team] && g.ctrl[p.team] === p.id ? 1 : lv(g, p.team)[b.owner === p.id && !b.held ? 'DRIBBLE' : 'SPEED']) * p.ms;
     const tx = frozen ? 0 : p.mx * max, ty = frozen ? 0 : p.my * max;
     approach(p, tx, ty, tx || ty ? A.PLAYER : A.STOP);
     p.x += p.vx; p.y += p.vy;
@@ -1012,7 +1059,7 @@ function createSim(C, motion) {
       for (const p of g.players) if (p.gk && p.team !== o.team && keeperTouch(g, p)) return;
       if (g.tick - b.got > K.STEAL_GUARD && !o.act?.kick) for (const p of g.players) {   // 体を寄せて奪う
         if (p.team === o.team || p.gk || p.act || p.stun || dist(p, b) > N.CONTACT_R) continue;
-        if (rnd(g) < (g.human[p.team] && g.ctrl[p.team] === p.id ? C.RATE.STEAL_USER : C.RATE.STEAL_AI)) {
+        if (rnd(g) < (g.human[p.team] && g.ctrl[p.team] === p.id ? C.RATE.STEAL_USER : lv(g, p.team).STEAL)) {
           o.stun = K.STUN; o.act = null; own(g, p); g.events.push({ type: 'steal', id: p.id }); return;
         }
       }
@@ -1031,7 +1078,7 @@ function createSim(C, motion) {
     }
     if (!best) return;
     if (speed > V.HARD && g.pass?.to !== best.id && rnd(g) > C.RATE.HARD_TRAP) { b.missed.push(best.id); return; } // 止め損ね
-    const hand = best.gk && inPA(best.team, b.x, b.y) && b.lastTeam !== best.team;
+    const hand = best.gk && inPA(best.team, b.x, b.y) && !(b.kicker !== best.id && g.players[b.kicker]?.team === best.team); // 味方のパスは手で取らない
     own(g, best, hand);
     if (hand) best.act = { name: 'standCatch', t: 0, done: true };
     else if (!best.mx && !best.my && !best.gk) best.act = { name: 'trap', t: 0, soft: true };
@@ -1068,7 +1115,7 @@ function createSim(C, motion) {
   // --- 得点とラインアウト ---
   function rules(g) {
     const b = g.ball, r = N.BALL_R;
-    if (g.phase === 'goal') { if (g.pt > K.GOAL) kickoff(g, 1 - g.lastGoal.team); return; }
+    if (g.phase === 'goal') { if (g.pt >= K.GOAL) kickoff(g, 1 - g.lastGoal.team); return; }
     if (g.phase === 'out') { if (g.pt > K.OUT) { const n = g.next; g.next = null; setRestart(g, n.type, n.team, n.x, n.y); } return; }
     if (g.phase !== 'play' || b.held) return;
     const left = b.x < dim.L - r, right = b.x > dim.R + r;
@@ -1096,6 +1143,7 @@ function createSim(C, motion) {
   // --- 1 tick 進める ---
   function step(g, inputs) {
     g.tick++; g.pt++; g.events = []; path = null;
+    g.last = [...g.ctrl];
     for (let t = 0; t < 2; t++) { g.human[t] = !!inputs[t]; g.ctrl[t] = inputs[t] ? chooseCtrl(g, t) : -1; }
     for (let t = 0; t < 2; t++) teamAI(g, t);
     for (let t = 0; t < 2; t++) if (inputs[t]) userControl(g, t, inputs[t]);
@@ -1289,7 +1337,7 @@ function createView(canvas, C, sim, teams) {
     const [a, b] = at(g.ball); ctx.fillStyle = '#fff'; ctx.fillRect(a - r | 0, b - r | 0, r * 2, r * 2);
   }
 
-  function render(g, me = 0) {
+  function render(g, me = 0, replay = false) {
     resize();
     if (!VW) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
@@ -1304,6 +1352,7 @@ function createView(canvas, C, sim, teams) {
       list.push({ y: b.y, draw: () => { if (!b.z) drawShadow(q.x + k, q.y + k, k); drawBall(q.x, q.y - b.z * q.s, k, b.spin); } });
     }
     list.sort((p, q) => p.y - q.y).forEach(e => e.draw());
+    if (replay) return;
     const m = g.players[g.ctrl[me]], c = g.charge[me];
     if (m && g.phase !== 'goal') drawMarker(g, m, teams[me].color, c ? Math.min(1, Math.max(0, (c.t - 6) / (C.TICK.CHARGE - 6))) : null);
     drawRadar(g);
@@ -1370,23 +1419,48 @@ function createInput(C, root) {
 }
 
 // ============================================================
-// 5. 起動とメインループ
+// 5. リプレイ（Replay）— 描画に使う状態だけを毎 tick 記録し、得点後に流す
+//    試合の時間は止めないので、オンラインでも各端末で同じように使える
+// ============================================================
+function createReplay(C) {
+  const R = C.REPLAY; let tape = [], goalAt = -1;
+  function record(g) {
+    if (g.phase === 'restart') { tape = []; goalAt = -1; return; }
+    if (g.phase === 'goal' && g.pt > R.AFTER) return;
+    if (g.phase === 'goal' && goalAt < 0) goalAt = tape.length;
+    const b = g.ball;
+    tape.push({ phase: 'play', ball: { x: b.x, y: b.y, z: b.z, spin: b.spin, held: b.held, owner: b.owner },
+      players: g.players.map(p => ({ id: p.id, team: p.team, gk: p.gk, x: p.x, y: p.y, dir: p.dir, run: p.run, act: p.act && { name: p.act.name, t: p.act.t, dive: p.act.dive, punch: p.act.punch } })) });
+    if (goalAt < 0 && tape.length > R.BEFORE) tape.shift();
+  }
+  // 今映すべきコマ。リプレイ中でなければ null。最後のコマまで来たら、キックオフまでそこで止める
+  function frame(g) {
+    if (g.phase !== 'goal' || g.pt < R.START || !tape.length) return null;
+    return tape[Math.min(tape.length - 1, Math.floor((g.pt - R.START) * R.RATE))];
+  }
+  return { record, frame };
+}
+
+// ============================================================
+// 6. 起動とメインループ
 // ============================================================
 (async () => {
   const $ = id => document.getElementById(id), ME = 0; // ME = 自分のチーム
   await PlayerSprite.init();
-  const sim = createSim(CONFIG, PlayerSprite), view = createView($('c'), CONFIG, sim, TEAMS), input = createInput(CONFIG, $('pad'));
-  let g = sim.create(Date.now() & 0x7fffffff), playing = false, acc = 0, last = 0, shown = '';
+  const sim = createSim(CONFIG, PlayerSprite), view = createView($('c'), CONFIG, sim, TEAMS), input = createInput(CONFIG, $('pad')), replay = createReplay(CONFIG);
+  let g = sim.create(Date.now() & 0x7fffffff), playing = false, reel = null, acc = 0, last = 0, shown = '';
   const STEP = 1000 / CONFIG.TPS;
   TEAMS.forEach((t, i) => { $('n' + i).textContent = t.name; $('n' + i).style.setProperty('--c', t.color); });
 
   function hud() {
-    const r = g.phase === 'restart' && g.restart, mine = r && r.team === ME, p = g.players[g.ball.owner >= 0 ? g.ball.owner : g.ctrl[ME]];
+    const r = g.phase === 'restart' && g.restart, mine = r && r.team === ME, p = g.players[g.phase === 'play' && g.players[g.ctrl[ME]]?.gk ? g.ctrl[ME] : g.ball.owner >= 0 ? g.ball.owner : g.ctrl[ME]];
     const label = { kickoff: 'キックオフ', throwin: 'スローイン', goalkick: 'ゴールキック', corner: 'コーナーキック' };
     let big = '', small = '';
-    if (g.phase === 'goal') { big = 'GOAL!'; small = g.lastGoal.id >= 0 ? TEAMS[g.lastGoal.team].players[g.players[g.lastGoal.id].i] : 'オウンゴール'; }
+    if (reel) { big = 'REPLAY'; small = 'ボタンで飛ばす'; }
+    else if (g.phase === 'goal') { big = 'GOAL!'; small = g.lastGoal.id >= 0 ? TEAMS[g.lastGoal.team].players[g.players[g.lastGoal.id].i] : 'オウンゴール'; }
     else if (g.phase === 'out') big = label[g.next.type];
     else if (r && playing) small = mine ? label[r.type] + '：' + (r.type === 'throwin' ? 'Y 味方へ　A 遠くへ' : r.type === 'corner' ? '方向＋A 蹴り込む　Y 味方へ' : r.type === 'goalkick' ? 'Y 味方へ　方向＋A 遠くへ' : 'Y でパス') : label[r.type];
+    else if (g.phase === 'play' && g.players[g.ctrl[ME]]?.gk) small = g.ball.owner === g.ctrl[ME] ? 'キーパー：Y 味方へ　方向＋A 遠くへ' : 'キーパー：A キャッチ　B パンチング';
     const key = [g.score, big, small, p?.id].join('|');
     if (key === shown) return;
     shown = key;
@@ -1396,12 +1470,14 @@ function createInput(C, root) {
   function tick() {
     const before = g.phase;
     sim.step(g, [input.read(), null]);               // オンライン化のときは、ここをサーバーの状態受信に置き換える
-    if (before === 'goal' && g.phase === 'restart') view.snap(g); else view.follow(g);
+    replay.record(g);
+    const was = reel; reel = replay.frame(g);
+    if (reel ? !was : before === 'goal' && g.phase === 'restart') view.snap(reel || g); else view.follow(reel || g);
   }
   function frame(t) {
     acc += Math.min(100, t - (last || t)); last = t;
     for (; acc >= STEP; acc -= STEP) if (playing) tick();
-    view.render(g, ME); hud();
+    view.render(reel || g, ME, !!reel); hud(); document.body.classList.toggle('replay', !!reel);
     requestAnimationFrame(frame);
   }
   view.resize(); view.snap(g);
