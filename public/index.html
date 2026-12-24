@@ -107,7 +107,7 @@
   .m-box nav{display:flex;gap:1em;margin-top:.4em}
   #pause{position:fixed;left:var(--l);top:calc(var(--t) + var(--u)*.72 + 8px);width:44px;height:40px;border:2px solid #fff;border-radius:10px;background:#6b7080;opacity:var(--po,.5);color:#fff;font:900 16px/1 sans-serif;padding:0;display:none}
   .play #pause{display:block} body:not(.match) #hud,body:not(.play) #msg{display:none}
-  #clock{font-style:normal;padding:0 0 0 12px;font-variant-numeric:tabular-nums;color:#ffd400}
+  #clock{font-style:normal;padding:0 0 0 12px;font-variant-numeric:tabular-nums;color:#ffd400} #clock.loss{color:#ff8a6a}
   @media (prefers-reduced-motion:reduce){#menu.solid,.m-row:focus>b::before,.m-mode:focus>span::before{animation:none}}
 </style>
 </head>
@@ -397,7 +397,14 @@ const CONFIG = {
     PA_D: 192, PA_W: 384, GA_D: 96, GA_W: 192, SPOT: 128, CIRCLE: 56, CORNER: 12,
     STRIPES: 56,         // 縞の本数
   },
-  MATCH: { HALF_MIN: 3 }, // 前半・後半の長さ（分）。ゲーム設定の「ハーフ」で上書きする
+  MATCH: {
+    HALF_MIN: 3,         // 前半・後半の長さ（分）。ゲーム設定の「ハーフ」で上書きする
+    CHANGE_ENDS: true,   // 後半にコートチェンジするか
+    LOSS: {              // ロスタイム（秒）。MIN に、ラインアウトと再開待ちの合計 × STOP ＋ 得点数 × GOAL を STEP 単位（端数切り捨て）で足す。上限は MAX
+      ON: true, STOP: 0.5, GOAL: 5, STEP: 5, MIN: 20, MAX: 50,
+      GRACE: 2,          // 終了間際のシュートの行方を待つ時間
+    },
+  },
   FORMATION: ['4-4-2', '4-4-2'], // 使う形 [1P, COM]。チーム設定で上書きする
   FORMATIONS: {          // [x = 自ゴールからの割合, y = 上からの割合, 役割 0:DF 1:MF 2:FW, DFラインより下がる距離]。先頭はキーパー、後ろの2人がキックオフを担当
     '4-4-2': [[0.012, 0.50, -1], [0.18, 0.16, 0], [0.16, 0.38, 0], [0.16, 0.62, 0], [0.18, 0.84, 0], [0.32, 0.14, 1], [0.30, 0.39, 1], [0.30, 0.61, 1], [0.32, 0.86, 1], [0.44, 0.40, 2], [0.44, 0.60, 2]],
@@ -651,8 +658,10 @@ function createSim(C, motion) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
   const lv = (g, team) => C.LEVELS[g.human[team] ? 'MATE' : C.LEVEL];
-  const sideOf = team => team ? -1 : 1;           // 攻める向き
-  const ownX = team => team ? dim.R : dim.L, oppX = team => team ? dim.L : dim.R;
+  let swap = false;                               // コートチェンジ中か（g.half から毎 tick 決める）
+  const setEnds = g => { swap = C.MATCH.CHANGE_ENDS && g.half === 2; };
+  const sideOf = team => !team === swap ? -1 : 1; // 攻める向き（1 = 右、-1 = 左）
+  const ownX = team => sideOf(team) > 0 ? dim.L : dim.R, oppX = team => sideOf(team) > 0 ? dim.R : dim.L, ahead = team => sideOf(team) > 0 ? 0 : 4;
   const FM = C.FORMATION.map(n => C.FORMATIONS[n]), role = p => FM[p.team][p.i][2]; // 役割 -1:GK 0:DF 1:MF 2:FW
   const HALF = Math.round(C.MATCH.HALF_MIN * 60 * T);
   const inPA = (team, x, y) => Math.abs(x - ownX(team)) < dim.PAD && Math.abs(y - CY) < dim.PAH;
@@ -675,10 +684,10 @@ function createSim(C, motion) {
   // --- 初期化 ---
   const home = (team, i) => {
     const [fx, fy] = FM[team][i];
-    return { x: team ? W - fx * W : fx * W, y: fy * H };
+    return { x: sideOf(team) > 0 ? fx * W : W - fx * W, y: swap ? H - fy * H : fy * H };
   };
   function create(seed = 1) {
-    const g = { tick: 0, seed: seed | 0, score: [0, 0], half: 1, clock: HALF, phase: 'restart', pt: 0, restart: null, ctrl: [-1, -1], human: [false, false],
+    const g = { tick: 0, seed: seed | 0, score: [0, 0], half: 1, clock: HALF, lost: 0, added: 0, goals: 0, phase: 'restart', pt: 0, restart: null, ctrl: [-1, -1], human: [false, false],
       charge: [null, null], buffer: [null, null], air: [null, null], prev: [0, 0], was: [0, 0], pass: null, lastGoal: null, events: [],
       ball: { x: CX, y: CY, z: 0, vx: 0, vy: 0, vz: 0, curve: 0, heavy: 1, owner: -1, held: false, got: 0, lastTeam: 0, kicker: -1, shooter: -1, kickTick: -999, missed: [], spin: 0 },
       players: [] };
@@ -688,8 +697,9 @@ function createSim(C, motion) {
     return g;
   }
   function kickoff(g, team) {
+    setEnds(g);
     for (const p of g.players) {
-      Object.assign(p, home(p.team, p.i), { vx: 0, vy: 0, mx: 0, my: 0, act: null, stun: 0, dir: p.team ? 4 : 0, going: false });
+      Object.assign(p, home(p.team, p.i), { vx: 0, vy: 0, mx: 0, my: 0, act: null, stun: 0, dir: ahead(p.team), going: false });
       // 相手はセンターサークルの外へ
       if (p.team !== team && dist(p, { x: CX, y: CY }) < F.CIRCLE * S * 1.15) p.x = CX - sideOf(p.team) * F.CIRCLE * S * 1.2;
     }
@@ -1073,7 +1083,7 @@ function createSim(C, motion) {
       if (b.owner === p.id && g.human[team] && g.phase === 'play' && (inPA(team, p.x, p.y) || inPA(team, g.ball.x, g.ball.y))) { // 味方AI：自陣ペナルティエリアで拾ったらすぐクリア
         p.mx = p.my = 0;
         if (p.act && !p.act.soft && (!p.act.kick || p.act.kick.clear)) continue; // エリアの外で始めた別のキックは取り消す
-        const want = team ? 4 : 0, b = g.ball;                // 相手コートの向き
+        const want = ahead(team), b = g.ball;                // 相手コートの向き
         p.act = null; p.vx = p.vy = 0;
         if (p.dir !== want) {                                 // 45度ずつ振り向く
           if ((g.tick - b.got) % AI.CLEAR_TURN === 0) p.dir = p.dir + ((want - p.dir + 8) % 8 <= 4 ? 1 : 7) & 7;
@@ -1144,8 +1154,8 @@ function createSim(C, motion) {
     else startKick(g, p, { type: 'long', dx: s, dy: rnd(g) - 0.5, c: 0.75 + rnd(g) * 0.25, curve: 0, to: null });
   }
   function dive(g, p, dy, punch, fwd) {
-    p.act = { name: 'dive', t: 0, dive: (dy < 0 ? 'far' : 'near') + (fwd ? 'Fwd' : ''), punch, x: p.x, y: p.y, done: false };
-    p.vx = p.vy = 0; p.dir = p.team ? 4 : 0;
+    p.act = { name: 'dive', t: 0, flip: sideOf(p.team) < 0, dive: (dy < 0 ? 'far' : 'near') + (fwd ? 'Fwd' : ''), punch, x: p.x, y: p.y, done: false };
+    p.vx = p.vy = 0; p.dir = ahead(p.team);
     g.events.push({ type: punch ? 'punch' : 'dive', id: p.id });
   }
   function keeperAct(g, p, inp, punch) { // 手動のキャッチとパンチング。方向を入れるとその向きへ、無ければボールへ飛ぶ
@@ -1159,7 +1169,7 @@ function createSim(C, motion) {
     else if (!punch && !fwd && Math.abs(a) < N.STAND_R * 1.5) still(p, q.z < 7 * U ? 'crouchCatch' : q.z < 26 * U ? 'standCatch' : 'jumpCatch');
     else dive(g, p, a || 1, punch, fwd);
   }
-  const still = (p, name) => { p.act = { name, t: 0, done: false }; p.vx = p.vy = 0; p.dir = p.team ? 4 : 0; };
+  const still = (p, name) => { p.act = { name, t: 0, done: false }; p.vx = p.vy = 0; p.dir = ahead(p.team); };
   function keeperAI(g, p) {
     const b = g.ball, s = sideOf(p.team), gx = ownX(p.team);
     if (b.owner === p.id) {
@@ -1244,7 +1254,7 @@ function createSim(C, motion) {
     if (p.act) {
       a.t++;
       if (a.dive) {
-        const o = motion.diveOffset(a.dive, p.team === 1, a.t, a.punch);
+        const o = motion.diveOffset(a.dive, a.flip, a.t, a.punch);
         p.x = a.x + o.x; p.y = a.y + o.y;
         if (a.t >= DIVE_LEN) { p.act = null; if (b.owner === p.id) p.act = { name: 'standCatch', t: LENGTH.standCatch, done: true }; }
       } else if (a.air) updateAir(g, p, a);
@@ -1352,7 +1362,7 @@ function createSim(C, motion) {
     for (const p of g.players) if (p.gk && keeperTouch(g, p)) return;
     for (const p of g.players) if (p.gk && GK.MANUAL && g.human[p.team] && (!p.act || p.act.soft) && !p.stun && inPA(p.team, b.x, b.y) && ownBall(g, p) && dist(p, b) <= N.REACH_R && b.z <= N.STAND_Z) {
       const low = b.z < 7 * U;
-      own(g, p, true); b.z = N.HAND_Z; p.vx = p.vy = 0; p.dir = p.team ? 4 : 0;
+      own(g, p, true); b.z = N.HAND_Z; p.vx = p.vy = 0; p.dir = ahead(p.team);
       p.act = { name: low ? 'crouchCatch' : 'standCatch', t: CATCH[low ? 'crouchCatch' : 'standCatch'][0][0], done: true };
       g.events.push({ type: 'save', id: p.id });
       return;
@@ -1410,9 +1420,9 @@ function createSim(C, motion) {
     if (g.phase !== 'play' || b.held) return;
     const left = b.x < dim.L - r, right = b.x > dim.R + r;
     if (left || right) {
-      const def = left ? 0 : 1, atk = 1 - def;
+      const def = left === sideOf(0) > 0 ? 0 : 1, atk = 1 - def;
       if (b.y > dim.GY0 && b.y < dim.GY1 && b.z < dim.GZ) {
-        g.score[atk]++;
+        g.score[atk]++; g.goals++;
         const sc = b.owner >= 0 ? b.owner : b.shooter, og = sc < 0 || g.players[sc].team !== atk;
         g.lastGoal = { team: atk, id: og ? -1 : sc };
         if (b.owner >= 0) { const o = g.players[b.owner]; loose(g, o.vx, o.vy, 0, o.team, o.id); }
@@ -1432,14 +1442,23 @@ function createSim(C, motion) {
 
   // --- 試合時間 --- 得点の後とキックオフ待ちの間は止める。0 になったらすぐ終了
   function timing(g) {
-    if (g.phase === 'half') { if (g.pt >= K.HALF) { g.half = 2; g.clock = HALF; kickoff(g, 1); } return; }
-    if (g.phase === 'goal' || g.phase === 'full' || g.phase === 'restart' && g.restart.type === 'kickoff' || --g.clock > 0) return;
+    if (g.phase === 'half') { if (g.pt >= K.HALF) { g.half = 2; g.clock = HALF; g.lost = g.added = g.goals = 0; kickoff(g, 1); } return; }
+    if (g.phase === 'goal' || g.phase === 'full' || g.phase === 'restart' && g.restart.type === 'kickoff') return;
+    if (g.phase !== 'play') g.lost++;                       // ボールが止まっている時間
+    if (--g.clock > 0) return;
+    const M = C.MATCH.LOSS;
+    if (M.ON && !g.added) {                                 // ロスタイムに入る
+      const sec = Math.min(M.MIN + Math.floor((g.lost / T * M.STOP + g.goals * M.GOAL) / M.STEP) * M.STEP, M.MAX);
+      g.added = g.clock = sec * T; g.events.push({ type: 'lossTime' }); return;
+    }
+    if (g.phase === 'play' && g.ball.owner < 0 && g.clock > -M.GRACE * T && (inPA(0, g.ball.x, g.ball.y) || inPA(1, g.ball.x, g.ball.y))) return; // ゴール前のこぼれ球とシュートは行方を待つ
     g.phase = g.half === 1 ? 'half' : 'full'; g.pt = 0; g.clock = 0; g.pass = g.restart = null; g.next = null; g.charge = [null, null]; g.buffer = [null, null];
     g.events.push({ type: g.phase });
   }
 
   // --- 1 tick 進める ---
   function step(g, inputs) {
+    setEnds(g);
     g.tick++; g.pt++; g.events = []; path = null;
     for (let t = 0; t < 2; t++) { g.human[t] = !!inputs[t]; g.ctrl[t] = inputs[t] ? chooseCtrl(g, t) : -1; }
     for (let t = 0; t < 2; t++) teamAI(g, t);
@@ -1585,7 +1604,7 @@ function createView(canvas, C, sim, teams) {
   const actor = () => CAM.ACTOR * SN * U * (1 - CAM.BALL * (1 - RATIO)), unit = () => Math.max(1, Math.round(SP.SCALE * actor()));
   function stateOf(g, p) { // 状態 → PlayerSprite.draw の st
     const a = p.act, base = { gk: p.gk, dir: p.dir, z: 0 };
-    if (a?.dive) return { ...base, anim: 'stand', dive: a.dive, flip: p.team === 1, punch: a.punch, tick: a.t };
+    if (a?.dive) return { ...base, anim: 'stand', dive: a.dive, flip: a.flip, punch: a.punch, tick: a.t };
     if (a) return { ...base, anim: a.name, tick: a.t, z: a.name === 'head' ? Math.sin(Math.PI * Math.min(1, a.t / 36)) * SP.HEAD_JUMP_Z : 0 };
     if (g.phase === 'restart' && g.restart.type === 'throwin' && g.restart.taker === p.id) return { ...base, anim: 'throwIn', tick: 0 };
     return p.run ? { ...base, anim: 'run', tick: Math.floor(p.run) } : { ...base, anim: 'stand', tick: 0 };
@@ -1734,7 +1753,7 @@ function createReplay(C) {
     if (g.phase === 'goal' && goalAt < 0) goalAt = tape.length;
     const b = g.ball;
     tape.push({ phase: 'play', ball: { x: b.x, y: b.y, z: b.z, spin: b.spin, held: b.held, owner: b.owner },
-      players: g.players.map(p => ({ id: p.id, team: p.team, gk: p.gk, x: p.x, y: p.y, dir: p.dir, run: p.run, act: p.act && { name: p.act.name, t: p.act.t, dive: p.act.dive, punch: p.act.punch } })) });
+      players: g.players.map(p => ({ id: p.id, team: p.team, gk: p.gk, x: p.x, y: p.y, dir: p.dir, run: p.run, act: p.act && { name: p.act.name, t: p.act.t, dive: p.act.dive, flip: p.act.flip, punch: p.act.punch } })) });
     if (goalAt < 0 && tape.length > R.BEFORE) tape.shift();
   }
   // 今映すべきコマ。リプレイ中でなければ null。最後のコマまで来たら、キックオフまでそこで止める
@@ -2031,16 +2050,17 @@ function createMenu(root, C, clubs, art, hook) { // hook = { kickoff, resume, qu
     let big = '', small = '';
     if (reel) { big = 'REPLAY'; small = 'ボタンで飛ばす'; }
     else if (g.phase === 'goal') { big = 'GOAL!'; small = g.lastGoal.id >= 0 ? teams[g.lastGoal.team].players[g.players[g.lastGoal.id].i] : 'オウンゴール'; }
-    else if (g.phase === 'half') big = '前半終了';
+    else if (g.phase === 'half') { big = '前半終了'; if (CONFIG.MATCH.CHANGE_ENDS) small = 'コートチェンジ：後半は ← へ攻める'; }
     else if (g.phase === 'full') big = '試合終了';
     else if (g.phase === 'out') big = label[g.next.type];
     else if (r) small = mine ? label[r.type] + '：' + (r.type === 'throwin' ? 'Y 味方へ　A 遠くへ' : r.type === 'corner' ? 'A ゴール前へ（長押しで奥）　Y 味方へ' : r.type === 'goalkick' ? 'Y 味方へ　方向＋A 遠くへ' : 'Y でパス') : label[r.type];
+    else if (g.added && g.added - g.clock < 2.5 * CONFIG.TPS) small = (g.half === 1 ? '前半' : '後半') + ' ロスタイム ' + g.added / CONFIG.TPS + '秒';
     else if (g.phase === 'play' && g.players[g.ctrl[ME]]?.gk) small = g.ball.owner === g.ctrl[ME] ? 'キーパー：Y 味方へ　方向＋A 遠くへ' : 'キーパー：A キャッチ　B パンチング';
-    const sec = Math.ceil(g.clock / CONFIG.TPS), time = (g.half === 1 ? '前半 ' : '後半 ') + (sec / 60 | 0) + ':' + String(sec % 60).padStart(2, '0');
+    const sec = Math.max(0, Math.ceil(g.clock / CONFIG.TPS)), time = (g.added ? 'ロスタイム ' : g.half === 1 ? '前半 ' : '後半 ') + (sec / 60 | 0) + ':' + String(sec % 60).padStart(2, '0');
     const key = [g.score, big, small, p?.id, time].join('|');
     if (key === shown) return;
     shown = key;
-    $('clock').textContent = time; $('score').textContent = g.score[0] + ' - ' + g.score[1]; $('big').textContent = big; $('small').textContent = small;
+    $('clock').textContent = time; $('clock').classList.toggle('loss', !!g.added); $('score').textContent = g.score[0] + ' - ' + g.score[1]; $('big').textContent = big; $('small').textContent = small;
     $('who').textContent = p ? teams[p.team].players[p.i] : ''; $('who').style.setProperty('--c', p ? teams[p.team].color : '');
   }
   function tick() {
