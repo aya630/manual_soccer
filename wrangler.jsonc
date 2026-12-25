@@ -2,11 +2,16 @@
   "name": "excite-soccer",
   "main": "src/worker.js",
   "compatibility_date": "2026-07-01",
-  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "Room" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // パウダーラッシュと共通のアカウント。表を作るのはパウダーラッシュ側だけなので、migrations_dir は書かない
+  "d1_databases": [{ "binding": "DB", "database_name": "game-accounts", "database_id": "0f973961-7203-41d4-802a-231ec036f3ac" }],
+  "ratelimits": [{ "name": "AUTH_LIMIT", "namespace_id": "7301", "simple": { "limit": 12, "period": 60 } }],
+  "vars": { "GOOGLE_CLIENT_ID": "683035226317-87ssug5vnlksc64hko5p1gk2rmisf12n.apps.googleusercontent.com" }, // Googleログインの番号（秘密ではない）
+  // 下書きブランチの確認用ページ。本物のアカウントにさわらないよう、DB はつながない（アカウント画面は「今は使えません」になる）
   "previews": {
     "durable_objects": {
       "bindings": [{ "name": "ROOM", "class_name": "Room" }]
